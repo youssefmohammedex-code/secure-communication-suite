@@ -112,3 +112,19 @@ def test_invalid_packet_type():
     finally:
         sender.close()
         receiver.close()
+
+def test_send_oversized_packet():
+
+    sender, receiver = socket.socketpair()
+
+    try:
+        packet = {
+            "message": "A" * MAX_PACKET_SIZE
+        }
+
+        with pytest.raises(ValueError):
+            send_packet(sender, packet)
+
+    finally:
+        sender.close()
+        receiver.close()
