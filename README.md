@@ -1,34 +1,81 @@
 # Secure Communication Suite
 
-CSE461 Cryptography and Security, Ain Shams University, Fall 2026. Group project, 6 members, due **Friday 18 Dec 2026**.
+CSE461 — Cryptography and Security
 
-A Python application that brings together a block cipher (AES), a public-key system (RSA), hashing (SHA-256/HMAC), key management, and authentication. It uses them to protect a client/server service, covering data in transit and at rest.
+Ain Shams University — Faculty of Engineering
 
-## Team plan
+Fall 2026
 
-The full plan, with roles, timeline, task checklists and team rules, is in [docs/team-plan.pdf](docs/team-plan.pdf). An HTML version is in [docs/team-plan.html](docs/team-plan.html).
+## Project Overview
 
-| # | Role | Module |
-| --- | --- | --- |
-| 1 | Team lead and network security | Internet Services Security |
-| 2 | Block cipher | AES |
-| 3 | Public key | RSA |
-| 4 | Hashing and testing lead | SHA-256 / HMAC, test suite |
-| 5 | Key management | Keystore, distribution, rotation |
-| 6 | Authentication and UI | Login, challenge-response, CLI/GUI |
+A modular Python application demonstrating cryptographic techniques and security mechanisms for protecting data in transit and at rest.
 
-## Phases
+## Features
 
-| Dates | Phase |
-| --- | --- |
-| 5–7 Dec | 1. Design and planning |
-| 7–10 Dec | 2. Cryptographic modules |
-| 10–13 Dec | 3. Key management and authentication |
-| 13–16 Dec | 4. Integration and testing |
-| 16–18 Dec | Report, slides, submission |
+- AES-256-GCM symmetric encryption
+- RSA-2048 asymmetric encryption and digital signatures
+- SHA-256 hashing and HMAC-SHA256
+- Secure key management
+- Password-based and RSA challenge-response authentication
+- TCP client/server communication
+- Replay attack protection
+- Command-line interface
 
-## How we work
+## Project Structure
 
-- One branch per module. Open a pull request into `main` and get at least one review before merging.
-- Module interfaces freeze on 7 Dec.
-- Meeting minutes go in [docs/meetings/](docs/meetings/).
+- modules/: Cryptographic and authentication modules
+- network/: Client/server communication and security protocol
+- ui/: Command-line interface
+- tests/: Automated tests
+- docs/: Project documentation and screenshots
+
+## Installation
+
+Create a virtual environment:
+
+    python -m venv .venv
+
+Activate the virtual environment on Windows PowerShell:
+
+    .\.venv\Scripts\Activate.ps1
+
+Install dependencies:
+
+    python -m pip install -r requirements.txt
+
+## Running the Development Prototype
+
+Start the server in the first terminal:
+
+    python -m network.server
+
+Start the client in a second terminal:
+
+    python -m network.client
+
+The current networking prototype operates in plaintext on localhost for development and testing purposes only.
+
+Do not transmit sensitive information using this prototype.
+
+## Running Tests
+
+    python -m pytest -v
+
+## Team Responsibilities
+
+| Member | Responsibility |
+|---|---|
+| Member 1 | Network security, team leadership and integration |
+| Member 2 | AES block cipher |
+| Member 3 | RSA public-key cryptosystem |
+| Member 4 | Hashing, HMAC and testing |
+| Member 5 | Key management |
+| Member 6 | Authentication and user interface |
+
+## Development Status
+
+The project is currently under development. Cryptographic integration and final security testing are pending completion of the individual modules.
+
+## Disclaimer
+
+This project is intended for educational purposes and is not a production-ready replacement for established security protocols such as TLS.
