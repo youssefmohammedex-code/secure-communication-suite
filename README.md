@@ -28,12 +28,10 @@ A modular Python application demonstrating cryptographic techniques and security
 1. Create a branch from the latest `main`, e.g. `git switch -c block-cipher`.
 2. Commit your work, then push it: `git push -u origin block-cipher`.
 3. Open a pull request into `main` and fill in the template.
-4. To merge, a PR needs all of the following:
+4. To merge, a PR needs both of the following (no review approval is required):
    - **CI must pass.** The `tests` check installs `requirements.txt`, runs a lint, and runs `pytest`.
-   - **One approving review from another member.** If you push new commits, previous approvals are cleared.
    - **Up to date with `main`.** If `main` has moved on, click **Update branch**, or merge `main` into your branch and fix any conflicts.
-   - **All review conversations resolved.**
-5. PRs are merged with **squash merge**, and the branch is deleted automatically.
+5. PRs are merged with **squash merge**, and the branch is deleted automatically. Reviews are still welcome; they just don't block merging.
 
 Other rules:
 
