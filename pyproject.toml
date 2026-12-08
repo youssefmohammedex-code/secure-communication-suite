@@ -1,0 +1,5 @@
+[tool.pytest.ini_options]
+# Put the project root on the import path so tests can import the
+# project's packages (modules, network, ui) however pytest is run.
+pythonpath = ["."]
+testpaths = ["tests"]
