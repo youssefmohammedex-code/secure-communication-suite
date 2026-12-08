@@ -31,7 +31,8 @@ A modular Python application demonstrating cryptographic techniques and security
 4. To merge, a PR needs both of the following (no review approval is required):
    - **CI must pass.** The `tests` check installs `requirements.txt`, runs a lint, and runs `pytest`.
    - **Up to date with `main`.** If `main` has moved on, click **Update branch**, or merge `main` into your branch and fix any conflicts.
-5. PRs are merged with **squash merge**, and the branch is deleted automatically. Reviews are still welcome; they just don't block merging.
+5. PRs are merged with **squash merge**. Reviews are still welcome; they just don't block merging.
+6. Merged branches are kept, not deleted. A squash merge leaves the branch with history that `main` doesn't share, so before reusing a merged branch, merge the latest `main` into it (`git switch <branch>`, `git pull`, `git merge origin/main`). Starting a fresh branch from `main` is usually simpler.
 
 Other rules:
 
