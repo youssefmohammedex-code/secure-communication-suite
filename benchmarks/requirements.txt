@@ -1,0 +1,2 @@
+# Only for drawing benchmark charts. Not needed for the app or CI.
+matplotlib

@@ -24,17 +24,18 @@ CI runs the lint check and the full suite with coverage on every pull request. A
 | Negative (security) | Tampered, replayed, malformed or wrongly keyed data is rejected | Same files; test names start with `test_..._rejects_` or describe the attack |
 | Integration | Modules working together over a real socket: handshake, encrypted messages, replay rejection | `tests/test_integration.py` |
 | Demo | Tamper detection shown end to end for the presentation | `scripts/tamper_demo.py`, run by `tests/test_tamper_demo.py` |
-| Performance | Timing of hashing, HMAC, AES and RSA operations for the report | `benchmarks/` (planned, section 7) |
+| Performance | Timing of hashing, HMAC, AES and RSA operations for the report | `benchmarks/` (section 7) |
 
 ## 3. Current inventory
 
-`pytest` collects 97 tests: 92 pass and 5 are skipped.
+`pytest` collects 99 tests: 94 pass and 5 are skipped.
 
 | File | Owner | Tests | Status | Covers |
 |---|---|---|---|---|
 | `test_environment.py` | Member 1 | 1 | Pass | PyCryptodome is installed and AES works |
 | `test_hashing.py` | Member 4 | 49 | Pass | SHA-256 (FIPS 180-2 vectors), file hashing, HMAC-SHA256 (RFC 4231 vectors), tamper and wrong-key rejection, constant-time comparison, packet HMAC round trip |
 | `test_tamper_demo.py` | Member 4 | 3 | Pass | The demo detects every tampering case and accepts genuine data |
+| `test_benchmarks.py` | Member 4 | 2 | Pass | The hashing benchmark runs and writes a valid CSV (speed is not checked) |
 | `test_rsa.py` | Member 3 | 18 | 13 pass, 5 skip | RSA-OAEP round trip and limits, wrong key, invalid ciphertext, PSS signatures. The 5 hybrid tests skip until the AES module is merged |
 | `test_network.py` | Member 1 | 7 | Pass | Length-prefixed packet framing, Unicode, closed connection, size and type limits |
 | `test_replay_protection.py` | Member 1 | 9 | Pass | Counters: duplicate, old, out-of-order and invalid values rejected; directions independent |
@@ -119,16 +120,16 @@ Coverage on 8 December 2026, measured over `modules`, `network` and `scripts`:
 
 Target: at least 80% line coverage of `modules/`. CI will enforce it with `--cov-fail-under` once the AES and key management modules are merged. Until then the empty modules would make the number meaningless.
 
-## 7. Performance (planned)
+## 7. Performance
 
-Member 4 will add `benchmarks/` with a script that times each operation many times and writes the results to CSV:
+`benchmarks/` times each operation many times and writes the results to CSV. Charts and tables for the report are drawn from the CSV with matplotlib. The benchmarks are not part of CI, because their timings depend on the machine. `tests/test_benchmarks.py` only checks that the script runs. See `benchmarks/README.md` for how to run them and what the results show.
 
-- SHA-256 and HMAC-SHA256 over inputs from 1 KB to 10 MB.
-- AES-256-GCM encryption and decryption over the same sizes.
-- RSA-2048 key generation, encryption, decryption, signing and verification.
-- Hybrid encryption for a typical chat message.
-
-Charts are drawn from the CSV with matplotlib for the report. The benchmarks are not part of CI, because their timings depend on the machine.
+| Operations | Status |
+|---|---|
+| SHA-256, file hashing, HMAC-SHA256 generate and verify, 64 B to 10 MB, against Python's standard library | Done |
+| AES-256-GCM encryption and decryption over the same sizes | After the AES module is merged |
+| RSA-2048 key generation, encryption, decryption, signing and verification | Planned |
+| Hybrid encryption for a typical chat message | After the AES module is merged |
 
 ## 8. Rules for tests
 
