@@ -56,6 +56,11 @@ FIELDS = [
 ]
 
 
+def machine_description():
+    """Operating system and processor, recorded with every result."""
+    return f"{platform.system()} {platform.release()}, {platform.processor() or platform.machine()}"
+
+
 def time_operation(func, repeats=DEFAULT_REPEATS, target=TARGET_SECONDS):
     """Return (loops, per-call times in seconds) for `func`.
 
@@ -100,7 +105,7 @@ def build_cases(size, key, file_path):
 def run(sizes=DEFAULT_SIZES, repeats=DEFAULT_REPEATS, target=TARGET_SECONDS,
         output=RESULTS_DIR / "hashing.csv", quiet=False):
     """Run every case for every size and write the CSV. Returns the rows."""
-    machine = f"{platform.system()} {platform.release()}, {platform.processor() or platform.machine()}"
+    machine = machine_description()
     key = os.urandom(32)
     rows = []
 
