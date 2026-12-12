@@ -28,14 +28,14 @@ CI runs the lint check and the full suite with coverage on every pull request. A
 
 ## 3. Current inventory
 
-`pytest` collects 99 tests: 94 pass and 5 are skipped.
+`pytest` collects 101 tests: 96 pass and 5 are skipped.
 
 | File | Owner | Tests | Status | Covers |
 |---|---|---|---|---|
 | `test_environment.py` | Member 1 | 1 | Pass | PyCryptodome is installed and AES works |
 | `test_hashing.py` | Member 4 | 49 | Pass | SHA-256 (FIPS 180-2 vectors), file hashing, HMAC-SHA256 (RFC 4231 vectors), tamper and wrong-key rejection, constant-time comparison, packet HMAC round trip |
 | `test_tamper_demo.py` | Member 4 | 3 | Pass | The demo detects every tampering case and accepts genuine data |
-| `test_benchmarks.py` | Member 4 | 2 | Pass | The hashing benchmark runs and writes a valid CSV (speed is not checked) |
+| `test_benchmarks.py` | Member 4 | 4 | Pass | The hashing and RSA benchmarks run and write valid CSVs (speed is not checked) |
 | `test_rsa.py` | Member 3 | 18 | 13 pass, 5 skip | RSA-OAEP round trip and limits, wrong key, invalid ciphertext, PSS signatures. The 5 hybrid tests skip until the AES module is merged |
 | `test_network.py` | Member 1 | 7 | Pass | Length-prefixed packet framing, Unicode, closed connection, size and type limits |
 | `test_replay_protection.py` | Member 1 | 9 | Pass | Counters: duplicate, old, out-of-order and invalid values rejected; directions independent |
@@ -128,7 +128,7 @@ Target: at least 80% line coverage of `modules/`. CI will enforce it with `--cov
 |---|---|
 | SHA-256, file hashing, HMAC-SHA256 generate and verify, 64 B to 10 MB, against Python's standard library | Done |
 | AES-256-GCM encryption and decryption over the same sizes | After the AES module is merged |
-| RSA-2048 key generation, encryption, decryption, signing and verification | Planned |
+| RSA-2048 key generation, encryption, decryption, signing and verification, with PEM key parsing timed separately | Done |
 | Hybrid encryption for a typical chat message | After the AES module is merged |
 
 ## 8. Rules for tests
