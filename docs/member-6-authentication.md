@@ -32,11 +32,20 @@ The module keeps all state in process memory (accounts, pending challenges, acti
 
 ## User interface
 
-`ui/cli.py` drives Member 1's `SecureClient`. It offers register, login and a messaging loop, hides password entry with `getpass`, and keeps the session validated during messaging. It calls `SecureClient.authenticate()` first and falls back to local verification while that server-side flow is pending. `main.py` is the entry point: `python main.py [host] [port]`.
+`ui/cli.py` drives Member 1's `SecureClient`. `main.py` is the entry point: `python main.py [host] [port]`. The main menu offers:
+
+1. **Register** a new account (password typed twice, never echoed).
+2. **Login with password.** It calls `SecureClient.authenticate()` first and falls back to local verification while that server-side flow is pending. A locked account gets a clear message.
+3. **Enroll an RSA key** for an account. The user proves ownership with the password; a 2048-bit key pair is generated, the public key is bound to the account, and the private key stays in the client's memory only (never printed or saved).
+4. **Login with RSA challenge-response.** The server issues a fresh challenge, the client signs it, and the server verifies against the key bound to that account. The CLI then replays the same response to show that a used challenge is rejected.
+5. **Cryptography demos** (`ui/demos.py`), so one program shows every module: AES-256-GCM on text (tampered ciphertext and wrong key rejected, fresh nonces), AES file encryption with SHA-256 comparison, RSA OAEP/PSS and hybrid encryption (modified message and wrong key rejected), SHA-256 and HMAC-SHA256, Member 4's tamper-detection demo, and key management. The key management demo reports the module as unavailable until Member 5's module is merged, then uses it automatically.
+6. **Exit.**
+
+After a login the user enters a messaging loop that revalidates the session before every message and logs out with `/quit`. If the server is down the CLI starts in offline mode, so accounts and demos still work. A banner states that the network layer is still plaintext. Demos generate throwaway keys in memory, print only nonces, ciphertext, tags and digests, and write files only to a temporary folder.
 
 ## Test results
 
-`tests/test_authentication.py` holds 30 tests, all passing. They cover registration and duplicate rejection, input validation, per-user salting, lockout and cooldown expiry, challenge freshness, single use, expiry and wrong-key rejection, public-key binding to the registered user, and session creation, validation, expiry and logout. Time-dependent cases replace the module clock with one the test controls, so lockout, challenge expiry and session expiry are tested without real delays. The CI lint (`ruff check . --select E9,F63,F7,F82`) passes. Tests generate ephemeral keys in memory and never print password or token material.
+`tests/test_authentication.py` holds 31 tests and `tests/test_cli.py` holds 24, all passing (178 tests in the whole suite). The authentication tests cover registration and duplicate rejection, input validation, per-user salting, equal login cost for unknown usernames, lockout and cooldown expiry, challenge freshness, single use, expiry and wrong-key rejection, public-key binding to the registered user, and session creation, validation, expiry and logout. The CLI tests script the prompts and cover registration, password login, locked accounts, key enrollment, challenge login (including another user's key and replay), the messaging loop, offline start, every demo's expected outcomes, and that neither passwords nor keys are printed. Line coverage is 97% for `modules/authentication.py`, 80% for `ui/cli.py` and 97% for `ui/demos.py`. Time-dependent cases replace the module clock with one the test controls, so lockout, challenge expiry and session expiry are tested without real delays. The CI lint (`ruff check . --select E9,F63,F7,F82`) passes. Tests generate ephemeral keys in memory and never print password or token material.
 
 ## Phase 3 presentation notes
 
