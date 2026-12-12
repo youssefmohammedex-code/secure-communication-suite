@@ -86,11 +86,11 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 
 | ID | Requirement | Module | Pri |
 |---|---|---|---|
-| FR-A1 | `register_user(username, password)` creates an account and returns `True`; it returns `False` if the username already exists or the input is invalid | authentication | M |
-| FR-A2 | Usernames and passwords are validated (non-empty, allowed length and characters, minimum password length) | authentication | M |
+| FR-A1 | `register_user(username, password)` creates an account and returns `True`; it returns `False` if the username already exists | authentication | M |
+| FR-A2 | Usernames and passwords must be non-empty strings; any other value is rejected with `TypeError` or `ValueError` | authentication | M |
 | FR-A3 | Passwords are stored only as salted PBKDF2-HMAC-SHA256 hashes. The plaintext password is never stored or logged | authentication | M |
 | FR-A4 | Every account gets its own random salt, so equal passwords produce different stored hashes | authentication | M |
-| FR-A5 | The PBKDF2 iteration count is a stored, documented parameter, so it can be raised later | authentication | S |
+| FR-A5 | The PBKDF2 iteration count (200,000) and salt size (16 bytes) are named constants in one place, so they can be raised later | authentication | S |
 
 ### 3.2 Login and lockout (Member 6)
 
@@ -101,7 +101,7 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 | FR-A8 | Failed logins are counted per account. After a set number of consecutive failures (default 5) the account is locked for a set time (default 5 minutes) | authentication | M |
 | FR-A9 | A locked account is refused even with the correct password until the lock expires | authentication | M |
 | FR-A10 | A successful login resets the failure counter | authentication | M |
-| FR-A11 | Failure results do not reveal whether the username exists | authentication | M |
+| FR-A11 | Failure results do not reveal whether the username exists: an unknown user and a wrong password both return `False`, and an unknown user costs the same PBKDF2 work as a known one | authentication | M |
 
 ### 3.3 RSA challenge-response (Member 6, depends on Member 3)
 
@@ -111,17 +111,17 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 | FR-A13 | A challenge is single-use: after one verification attempt it cannot be accepted again | authentication | M |
 | FR-A14 | Challenges expire after a short time (default 60 seconds) | authentication | S |
 | FR-A15 | `verify_challenge(challenge, signature, public_key)` returns `True` only if the challenge was issued by the server, is unused and unexpired, and the RSA-PSS signature verifies. It returns `False` otherwise and never raises on bad input | authentication | M |
-| FR-A16 | The public key used for verification must belong to the registered user being authenticated; another user's key is rejected | authentication | M |
+| FR-A16 | The public key used for verification must belong to the registered user being authenticated; another user's key is rejected. Implemented by the additive helpers `set_user_public_key(username, public_key)` (binds a validated RSA public key to a registered user) and `authenticate_challenge(username, challenge, signature)` (verifies against the bound key) | authentication | M |
 | FR-A17 | A modified challenge, a forged or truncated signature, or a wrong key is rejected | authentication | M |
 
 ### 3.4 Sessions (Member 6)
 
 | ID | Requirement | Module | Pri |
 |---|---|---|---|
-| FR-A18 | `create_session(username)` returns a token only after successful authentication; the server creates it | authentication | M |
-| FR-A19 | Tokens carry the username, issue time and expiry, and are protected with HMAC-SHA256 under a server-side secret | authentication | M |
-| FR-A20 | `validate_session(token)` returns `True` only for an untampered, unexpired token; malformed or made-up tokens return `False` | authentication | M |
-| FR-A21 | The server rejects application messages from connections that have no valid session | authentication, network | M |
+| FR-A18 | `create_session(username)` is called by the server after successful authentication; it refuses an unknown user | authentication | M |
+| FR-A19 | A token is a 256-bit random value (`secrets.token_hex(32)`) recorded server-side with its username and an expiry (default 1 hour). Because the token is unguessable and checked against server state, no client can forge or alter one | authentication | M |
+| FR-A20 | `validate_session(token)` returns `True` only for a known, unexpired token; malformed, made-up or expired tokens return `False` | authentication | M |
+| FR-A21 | The server rejects application messages from connections that have no valid session (needs Member 1's server-side integration) | authentication, network | M |
 | FR-A22 | A session can be ended (logout) and is then invalid | authentication | S |
 
 ### 3.5 Command-line interface (Member 6)
@@ -204,7 +204,7 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 | US-2 | Registered user | log in with my password | the server knows it is me | FR-A6, A7, A10, A11 | authentication, ui | `test_authentication.py` (login ok, wrong password, unknown user) |
 | US-3 | Account owner | have my account locked after repeated failures | guessers cannot brute-force it | FR-A8, A9 | authentication | `test_authentication.py` (lockout, lock expiry) |
 | US-4 | Registered user | prove my identity with my RSA private key | login is strong without sending my key | FR-A12–A17 | authentication, rsa_module | `test_authentication.py` (valid, reused, modified, forged, other user's key) |
-| US-5 | Logged-in user | keep a session after login | I do not re-enter credentials for every message | FR-A18–A22 | authentication, hashing_module | `test_authentication.py` (valid, expired, forged, made-up token) |
+| US-5 | Logged-in user | keep a session after login | I do not re-enter credentials for every message | FR-A18–A22 | authentication | `test_authentication.py` (valid, expired, unknown token, logout) |
 | US-6 | Chat user | send and receive messages that others cannot read or change | my conversation stays private and intact | FR-N1–N4, FR-C1, FR-C5 | network, aes_module, hashing_module | `test_integration.py` |
 | US-7 | Chat user | be sure I am talking to the real server | nobody impersonates it | FR-N2, FR-K3 | network, key_management | `test_integration.py`, `test_key_management.py` |
 | US-8 | Chat user | have replayed or tampered packets rejected | an attacker cannot reuse or alter traffic | FR-N3, N4, FR-C6 | network, hashing_module | `test_replay_protection.py`, `test_tamper_demo.py`, `test_integration.py` |
@@ -226,7 +226,19 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 
 ## 7. Open Items
 
-1. **Binding a public key to a user.** The frozen `register_user(username, password)` has no public-key parameter, yet `docs/interfaces.md` requires keys to be associated with the registered user. Proposed: an additional helper `register_public_key(username, public_key)`, which does not change any frozen signature. Needs the team lead's agreement (also needed for how the server learns which user a challenge response belongs to).
-2. **Where the server keeps user data.** Proposed: an in-memory store with an optional JSON file under the Git-ignored `data/` folder.
-3. **Packet types for authentication.** The message types that carry login and challenge-response inside the secure channel must be agreed with Member 1 before integration.
-4. **Lockout and challenge defaults.** 5 failures, 5-minute lock, 60-second challenge lifetime, 8-hour session are proposals and can be changed.
+1. **Binding a public key to a user (decided, needs lead's confirmation).** The frozen `register_user(username, password)` has no public-key parameter, yet `docs/interfaces.md` requires keys to be associated with the registered user. The implementation adds two helpers, `set_user_public_key` and `authenticate_challenge`, which do not change any frozen signature.
+2. **Where the server keeps user data (decided).** All authentication state (accounts, challenges, sessions) lives in process memory and is lost when the server restarts. Nothing is written to disk, so no password, salt or token can be committed. A persistent store is out of scope.
+3. **Packet types for authentication (open, Member 1).** `SecureClient.authenticate()` still raises `NotImplementedError` and the server has no authentication flow. Proposed message types, carried inside the secure channel: `register`, `login`, `challenge_request`, `challenge`, `challenge_response`, `auth_result` (carrying the session token), and `logout`. Until this lands, the CLI authenticates against the local module.
+4. **Defaults (decided, adjustable).** 5 failed attempts, 5-minute lock, 60-second challenge lifetime, 1-hour session, 200,000 PBKDF2 iterations.
+5. **Key management (open, Member 5).** `modules/key_management.py` is not yet delivered, so FR-K1 to FR-K4 and the CLI key-management demo (FR-U6) depend on it.
+
+## 8. Implementation Status
+
+| Area | Requirements | Status |
+|---|---|---|
+| Registration, login, lockout, challenge-response, sessions | FR-A1 to FR-A20, FR-A22 | Done and tested (`tests/test_authentication.py`) |
+| Server rejects unauthenticated messages | FR-A21, NFR-S7 | Waiting for Member 1's secure channel |
+| CLI: register, login, chat | FR-U1 (password), FR-U2, FR-U7 | Done |
+| CLI: challenge-response login, AES, RSA, hashing and tamper demos | FR-U1, FR-U3 to FR-U5 | Done in this branch |
+| CLI: key management demo | FR-U6 | Waiting for Member 5; the CLI reports the module as unavailable |
+| CLI: error handling and dev-mode warning | FR-U8, FR-U9 | Done in this branch |
