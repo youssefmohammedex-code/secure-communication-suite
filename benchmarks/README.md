@@ -56,6 +56,28 @@ What the results show (same machine):
 
 Run with `--keys 100` for a smoother key generation spread; it takes a few minutes.
 
+## Results (AES, hybrid encryption and chat messages)
+
+```
+python -m benchmarks.bench_aes              # writes results/aes.csv (about 1 minute)
+python -m benchmarks.plot_results
+```
+
+| File | Contents |
+|---|---|
+| `results/aes.csv` | Every measurement, in the same format as `hashing.csv` |
+| `results/aes_table.md` | AES, file, hybrid, chat message and worker numbers |
+| `results/aes_throughput.png` | AES-GCM in memory, on files, and hybrid encryption, against input size |
+| `results/message_cost.png` | Where the time goes when sending one 1 KB chat message |
+
+What the results show (same machine):
+
+- AES-256-GCM reaches about 1,400 MB/s on large data, close to SHA-256. Each call has a fixed cost of about 50 µs, mostly setting up the cipher, so a 1 KB message takes 53 µs. Decryption takes the same time as encryption.
+- File encryption has a fixed cost of 1.5 to 2 ms, for creating the temporary file and renaming it into place. This is what lets `aes_module` avoid leaving a half-written file behind. At 10 MB it reaches about 450 MB/s, limited by reading and writing the disk.
+- Hybrid encryption costs about 0.3 ms more than AES alone, for wrapping the key with RSA. Hybrid decryption takes about 13 ms whatever the size, because it parses the RSA private key (see the RSA results).
+- Sending one 1 KB chat message the way `docs/network_protocol.md` plans it costs about 100 µs, and receiving one also costs about 100 µs. That's roughly 10,000 messages a second, far more than chat needs. AES takes about half of it, the HMAC a quarter, and encoding the rest. The secure channel isn't written yet, so this figure is built from the agreed parts and should be re-measured after integration.
+- `EncryptionWorker` adds about 16% per message (62 µs against 53 µs) for passing work through a queue to another thread. Python runs one thread at a time for this kind of work, so the worker doesn't make encryption faster. Its use is keeping the interface responsive while encryption runs in the background.
+
 ## Planned
 
-AES-256-GCM and hybrid encryption benchmarks will be added in the same format once the AES module is merged.
+After integration, time the real secure channel end to end and compare it with the estimate above.

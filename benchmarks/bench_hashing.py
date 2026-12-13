@@ -116,27 +116,38 @@ def run(sizes=DEFAULT_SIZES, repeats=DEFAULT_REPEATS, target=TARGET_SECONDS,
             with open(file_path, "wb") as handle:
                 handle.write(data)
             for operation, implementation, func in cases:
-                loops, times = time_operation(func, repeats, target)
-                median = statistics.median(times)
-                row = {
-                    "operation": operation,
-                    "implementation": implementation,
-                    "size_bytes": size,
-                    "repeats": repeats,
-                    "loops": loops,
-                    "median_us": round(median * 1e6, 3),
-                    "min_us": round(min(times) * 1e6, 3),
-                    "stdev_us": round(statistics.stdev(times) * 1e6, 3) if repeats > 1 else 0.0,
-                    "throughput_mb_s": round(size / MB / median, 2),
-                    "python": platform.python_version(),
-                    "pycryptodome": Crypto.__version__,
-                    "machine": machine,
-                }
-                rows.append(row)
-                if not quiet:
-                    print(f"{operation:<14} {implementation:<15} {_size_label(size):>7}"
-                          f"  {row['median_us']:>12,.1f} us  {row['throughput_mb_s']:>9,.1f} MB/s")
+                rows.append(measure(operation, implementation, size, func,
+                                    repeats, target, machine, quiet))
 
+    write_csv(rows, output, quiet)
+    return rows
+
+
+def measure(operation, implementation, size, func, repeats, target, machine, quiet):
+    """Time `func` and return one CSV row in the shared format."""
+    loops, times = time_operation(func, repeats, target)
+    median = statistics.median(times)
+    row = {
+        "operation": operation,
+        "implementation": implementation,
+        "size_bytes": size,
+        "repeats": repeats,
+        "loops": loops,
+        "median_us": round(median * 1e6, 3),
+        "min_us": round(min(times) * 1e6, 3),
+        "stdev_us": round(statistics.stdev(times) * 1e6, 3) if repeats > 1 else 0.0,
+        "throughput_mb_s": round(size / MB / median, 2),
+        "python": platform.python_version(),
+        "pycryptodome": Crypto.__version__,
+        "machine": machine,
+    }
+    if not quiet:
+        print(f"{operation:<16} {implementation:<15} {_size_label(size):>7}"
+              f"  {row['median_us']:>12,.1f} us  {row['throughput_mb_s']:>9,.1f} MB/s")
+    return row
+
+
+def write_csv(rows, output, quiet=False):
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     with open(output, "w", newline="", encoding="utf-8") as handle:
@@ -145,7 +156,6 @@ def run(sizes=DEFAULT_SIZES, repeats=DEFAULT_REPEATS, target=TARGET_SECONDS,
         writer.writerows(rows)
     if not quiet:
         print(f"\nWrote {len(rows)} rows to {output}")
-    return rows
 
 
 def _size_label(size):
