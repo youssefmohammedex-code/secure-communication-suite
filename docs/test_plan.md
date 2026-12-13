@@ -1,6 +1,6 @@
 # Test Plan
 
-Owner: Member 4 (hashing and testing lead). Status as of 8 December 2026.
+Owner: Member 4 (hashing and testing lead). Status as of 13 December 2026.
 
 This plan lists every test in the repository and the security requirement each one checks. It also lists the tests each module still needs. Module owners write the tests for their own module. Member 4 keeps this document current, runs the full suite before integration, and collects the results for the report.
 
@@ -10,7 +10,7 @@ From the repository root, with the packages in `requirements.txt` installed:
 
 ```
 python -m pytest -v
-python -m pytest --cov=modules --cov=network --cov-report=term-missing
+python -m pytest --cov=modules --cov=network --cov=ui --cov-report=term-missing
 python -m scripts.tamper_demo
 ```
 
@@ -28,22 +28,24 @@ CI runs the lint check and the full suite with coverage on every pull request. A
 
 ## 3. Current inventory
 
-`pytest` collects 101 tests: 96 pass and 5 are skipped.
+`pytest` collects 154 tests and all of them pass. None are skipped now that the AES module is merged.
 
 | File | Owner | Tests | Status | Covers |
 |---|---|---|---|---|
 | `test_environment.py` | Member 1 | 1 | Pass | PyCryptodome is installed and AES works |
+| `test_aes.py` | Member 2 | 19 | Pass | AES-256-GCM round trip with a fresh nonce, a published test vector, tampered and malformed data and missing tags rejected, wrong keys, file round trip, a failed decryption leaving the destination untouched, the worker thread |
+| `test_rsa.py` | Member 3 | 18 | Pass | RSA-OAEP round trip and limits, wrong key, invalid ciphertext, PSS signatures, hybrid RSA + AES encryption and its tamper checks |
 | `test_hashing.py` | Member 4 | 49 | Pass | SHA-256 (FIPS 180-2 vectors), file hashing, HMAC-SHA256 (RFC 4231 vectors), tamper and wrong-key rejection, constant-time comparison, packet HMAC round trip |
 | `test_tamper_demo.py` | Member 4 | 3 | Pass | The demo detects every tampering case and accepts genuine data |
-| `test_benchmarks.py` | Member 4 | 4 | Pass | The hashing and RSA benchmarks run and write valid CSVs (speed is not checked) |
-| `test_rsa.py` | Member 3 | 18 | 13 pass, 5 skip | RSA-OAEP round trip and limits, wrong key, invalid ciphertext, PSS signatures. The 5 hybrid tests skip until the AES module is merged |
+| `test_benchmarks.py` | Member 4 | 8 | Pass | The hashing, RSA and AES benchmarks run and write valid CSVs (speed is not checked); the benchmark's message packet round-trips and rejects tampering |
+| `test_authentication.py` | Member 6 | 30 | Pass | Registration and login, salted password hashes, lockout and its expiry, fresh single-use challenges, a user's key bound to that user, sessions and their expiry |
 | `test_network.py` | Member 1 | 7 | Pass | Length-prefixed packet framing, Unicode, closed connection, size and type limits |
 | `test_replay_protection.py` | Member 1 | 9 | Pass | Counters: duplicate, old, out-of-order and invalid values rejected; directions independent |
 | `test_security_utils.py` | Member 1 | 10 | Pass | Base64 encoding, canonical JSON, the HMAC field excluded from authenticated data |
-| `test_aes.py` | Member 2 | 0 | Empty | Waiting for the AES module |
-| `test_key_management.py` | Member 5 | 0 | Empty | Waiting for the key management module |
-| `test_authentication.py` | Member 6 | 0 | Empty | Waiting for the authentication module |
-| `test_integration.py` | Member 1 + Member 4 | 0 | Empty | Written after the modules are merged |
+| `test_key_management.py` | Member 5 | 0 | Empty | Waiting for the key management module (due 13 December) |
+| `test_integration.py` | Member 1 + Member 4 | 0 | Empty | Waiting for key management and the secure channel |
+
+Member 6's open pull request #14 adds `test_cli.py` and `test_gui.py`. This table will be updated when it is merged.
 
 ## 4. Requirements and the tests that check them
 
@@ -63,26 +65,25 @@ Requirements come from `docs/interfaces.md` and `docs/network_protocol.md`. "Pla
 | Directions use independent counters | `test_independent_connections` |
 | RSA-OAEP rejects a wrong key and invalid ciphertext | `test_oaep_rejects_wrong_private_key`, `test_oaep_rejects_invalid_ciphertext` |
 | An invalid PSS signature returns False | `test_pss_rejects_modified_message_signature_and_wrong_key` |
-| AES-GCM rejects a modified tag or ciphertext | Planned (Member 2); `test_hybrid_rejects_tampered_fields` once AES is merged |
-| Each encryption uses a fresh nonce | Planned (Member 2) |
+| AES-GCM output is correct | `test_decrypts_known_aes_256_gcm_vector` |
+| AES-GCM rejects a modified tag or ciphertext | `test_rejects_tampered_message`, `test_rejects_missing_tag`, `test_hybrid_rejects_tampered_fields` |
+| AES rejects keys that are not 32 bytes, and wrong keys | `test_rejects_incorrect_keys` |
+| Each encryption uses a fresh nonce | `test_message_round_trip_and_fresh_nonce` |
+| A failed file decryption publishes no plaintext | `test_file_failure_preserves_destination` |
+| Hybrid encryption wraps a fresh AES key with RSA-OAEP | `test_hybrid_round_trip_with_fresh_aes_keys` |
+| Passwords use salted PBKDF2-SHA256 and are not stored in plain form | `test_password_hash_is_salted_and_not_stored_plainly` |
+| Accounts lock after repeated failures | `test_account_locks_after_repeated_failures`, `test_lockout_expires_after_cooldown` |
+| Challenges are fresh and single-use | `test_challenges_are_fresh_and_sized`, `test_challenge_is_single_use`, `test_challenge_expires` |
+| A user's public key is bound to that user | `test_public_key_binds_to_registered_user`, `test_authenticate_challenge_rejects_other_users_key` |
+| Sessions are created and validated by the server, and expire | `test_create_and_validate_session`, `test_session_expires`, `test_validate_rejects_unknown_or_bad_tokens` |
 | AES and HMAC keys are separate and 32 bytes | Planned (Member 5) |
 | Private keys are stored encrypted; expired keys are rejected | Planned (Member 5) |
 | Public keys are checked against trusted fingerprints | Planned (Member 5, Member 1) |
-| Passwords use salted PBKDF2-SHA256; accounts lock out | Planned (Member 6) |
-| Challenges are fresh and single-use | Planned (Member 6) |
 | End-to-end encrypted chat over TCP | Planned (integration) |
 
 ## 5. Tests each module still needs
 
-These follow the interfaces in `docs/interfaces.md`. Each owner adds them in their own pull request.
-
-**AES (Member 2), `test_aes.py`**
-- Encrypt then decrypt returns the original data, including empty and large inputs.
-- Nonce is 12 bytes, tag is 16 bytes, and two encryptions of the same data give different nonces and ciphertexts.
-- Decryption raises `ValueError` when the ciphertext, nonce or tag is modified, or when the key is wrong.
-- Keys that are not 32 bytes are rejected.
-- `encrypt_file` and `decrypt_file` round-trip a file; a modified encrypted file is rejected.
-- `EncryptionWorker` processes jobs on its thread and returns the same results as direct calls.
+These follow the interfaces in `docs/interfaces.md`. Each owner adds them in their own pull request. The AES (Member 2) and authentication (Member 6) tests are now merged and cover what this section asked for.
 
 **Key management (Member 5), `test_key_management.py`**
 - Session keys are 32 bytes and the AES and HMAC keys differ.
@@ -91,13 +92,6 @@ These follow the interfaces in `docs/interfaces.md`. Each owner adds them in the
 - Fingerprints are stable for one key and differ between keys; `verify_fingerprint` rejects a mismatch.
 - `rotate_key` produces a new key; `is_key_expired` and loading reject expired keys.
 - Tests write to a temporary folder, never to the repository.
-
-**Authentication (Member 6), `test_authentication.py`**
-- Register then log in succeeds; a wrong password fails; a duplicate username is refused.
-- Stored passwords are salted PBKDF2 hashes: two users with the same password get different hashes.
-- Repeated wrong passwords lock the account.
-- A challenge signed with the user's private key verifies; a reused challenge, a modified challenge or another user's key fails.
-- `validate_session` accepts a token from `create_session` and rejects a made-up one.
 
 **Integration (Member 1 and Member 4), `test_integration.py`**
 - Server and client complete the handshake on a local port and exchange messages in both directions.
@@ -108,17 +102,20 @@ These follow the interfaces in `docs/interfaces.md`. Each owner adds them in the
 
 ## 6. Coverage
 
-Coverage on 8 December 2026, measured over `modules`, `network` and `scripts`:
+Line coverage on 13 December 2026:
 
 | File | Coverage |
 |---|---|
 | `modules/hashing_module.py` | 100% |
-| `modules/rsa_module.py` | 89% (the remaining lines need AES) |
+| `modules/rsa_module.py` | 98% |
+| `modules/authentication.py` | 97% |
+| `modules/aes_module.py` | 96% |
+| `modules/key_management.py` | Empty |
 | `network/protocol.py`, `replay_protection.py`, `security_utils.py` | 100% |
-| `network/client.py`, `server.py`, `handshake.py`, `secure_channel.py` | 0% (covered by integration tests later) |
-| Total | 62% |
+| `network/client.py`, `server.py`, `handshake.py`, `secure_channel.py` | 0% (integration tests will cover these) |
+| `ui/cli.py` | 0% (pull request #14 adds `test_cli.py`) |
 
-Target: at least 80% line coverage of `modules/`. CI will enforce it with `--cov-fail-under` once the AES and key management modules are merged. Until then the empty modules would make the number meaningless.
+The modules written so far average 97%. The target is at least 80% line coverage of `modules/`. CI will enforce it with `--cov-fail-under` once the key management module is merged, because an empty file would make the number meaningless.
 
 ## 7. Performance
 
@@ -127,9 +124,12 @@ Target: at least 80% line coverage of `modules/`. CI will enforce it with `--cov
 | Operations | Status |
 |---|---|
 | SHA-256, file hashing, HMAC-SHA256 generate and verify, 64 B to 10 MB, against Python's standard library | Done |
-| AES-256-GCM encryption and decryption over the same sizes | After the AES module is merged |
 | RSA-2048 key generation, encryption, decryption, signing and verification, with PEM key parsing timed separately | Done |
-| Hybrid encryption for a typical chat message | After the AES module is merged |
+| AES-256-GCM encryption and decryption, in memory and on files, 64 B to 10 MB | Done |
+| Hybrid RSA + AES encryption and decryption over the same sizes | Done |
+| One 1 KB chat message protected as `docs/network_protocol.md` plans it (AES-GCM, encoding, HMAC), split into its steps | Done (estimate until the secure channel is written) |
+| `EncryptionWorker` against direct `encrypt()` calls | Done |
+| The real secure channel, end to end | After integration |
 
 ## 8. Rules for tests
 
