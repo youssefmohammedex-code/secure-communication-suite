@@ -62,6 +62,20 @@ def test_login_unknown_user_fails():
     assert authentication.login_user("nobody", "whatever") is False
 
 
+def test_login_unknown_user_still_does_password_hashing(monkeypatch):
+    """An unknown username must cost a PBKDF2 derivation, like a real one."""
+    calls = []
+    real = authentication._derive_key
+
+    def counting(password, salt):
+        calls.append(salt)
+        return real(password, salt)
+
+    monkeypatch.setattr(authentication, "_derive_key", counting)
+    assert authentication.login_user("nobody", "whatever") is False
+    assert len(calls) == 1
+
+
 @pytest.mark.parametrize("bad", [None, 123, b"bytes", ""])
 def test_register_rejects_bad_inputs(bad):
     with pytest.raises((TypeError, ValueError)):

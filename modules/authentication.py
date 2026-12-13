@@ -36,6 +36,8 @@ from modules import rsa_module
 _SALT_BYTES = 16
 _PBKDF2_ROUNDS = 200_000
 _DERIVED_KEY_BYTES = 32
+# Fixed salt used only to burn the same time for unknown usernames.
+_DUMMY_SALT = b"\x00" * _SALT_BYTES
 
 # Account lockout.
 _MAX_FAILED_ATTEMPTS = 5
@@ -183,6 +185,9 @@ def login_user(username: str, password: str) -> bool:
 
     account = _store.accounts.get(username)
     if account is None:
+        # Do the same PBKDF2 work as for a real account so response time does
+        # not reveal whether the username exists.
+        _derive_key(password, _DUMMY_SALT)
         return False
 
     if _account_is_locked(account):
