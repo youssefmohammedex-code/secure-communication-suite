@@ -13,10 +13,16 @@ logged; getpass hides it at the prompt.
 
 import getpass
 
-from modules import authentication
+from modules import authentication, rsa_module
 from network.client import SecureClient
+from ui import demos
 
 _BANNER = "=" * 50
+
+# RSA private keys held by this client for challenge-response login. They live
+# only in memory for the life of the process and are never printed or saved,
+# which stands in for the client's own key store.
+_client_private_keys: dict[str, bytes] = {}
 
 
 def _print_banner() -> None:
@@ -24,6 +30,8 @@ def _print_banner() -> None:
     print("SECURE COMMUNICATION SUITE")
     print("Command-Line Interface")
     print(_BANNER)
+    print("DEVELOPMENT MODE: network traffic is not encrypted yet.")
+    print("Do not use real passwords or sensitive data.")
 
 
 def _prompt(label: str) -> str:
@@ -100,6 +108,61 @@ def login_flow(client: SecureClient) -> str | None:
     return None
 
 
+def enroll_key_flow() -> None:
+    """Give an existing account an RSA key pair for challenge-response login.
+
+    The user proves they own the account with their password first. The public
+    key is bound to the account on the server side; the private key stays here.
+    """
+    username = _prompt("Username: ")
+    if not username:
+        return
+    password = _prompt_password()
+    if not password:
+        return
+
+    if not authentication.login_user(username, password):
+        print("Invalid username or password.")
+        return
+
+    print("Generating a 2048-bit RSA key pair...")
+    private_key, public_key = rsa_module.generate_key_pair()
+    authentication.set_user_public_key(username, public_key)
+    _client_private_keys[username] = private_key
+    print(f"RSA key enrolled for '{username}'. The private key stays in memory.")
+
+
+def challenge_login_flow() -> str | None:
+    """Log in by signing a fresh server challenge, with no password sent.
+
+    Returns a session token, or None. Afterwards the same signed response is
+    replayed once to show that a used challenge is rejected.
+    """
+    username = _prompt("Username: ")
+    if not username:
+        return None
+
+    private_key = _client_private_keys.get(username)
+    if private_key is None:
+        print("No RSA key for this user on this client. Enroll a key first.")
+        return None
+
+    challenge = authentication.generate_challenge()
+    print(f"Server challenge: {challenge.hex()[:16]}... (32 random bytes)")
+    signature = rsa_module.sign(challenge, private_key)
+
+    if not authentication.authenticate_challenge(username, challenge, signature):
+        print("Challenge-response failed.")
+        return None
+
+    token = authentication.create_session(username)
+    print(f"Authenticated as '{username}' (RSA challenge-response).")
+
+    replay = authentication.authenticate_challenge(username, challenge, signature)
+    print(f"Replaying the same response: {'ACCEPTED' if replay else 'rejected'}.")
+    return token
+
+
 def message_loop(client: SecureClient, token: str) -> None:
     """Send messages to the server while the session stays valid."""
     print("\nType a message to send. Type '/quit' to log out.\n")
@@ -138,26 +201,40 @@ def run(host: str = "127.0.0.1", port: int = 5000) -> None:
     try:
         client.connect(host, port)
     except (ConnectionError, OSError) as error:
-        print(f"[ERROR] Could not connect to the server: {error}")
-        return
+        print(f"[WARNING] Could not connect to the server: {error}")
+        print("Running offline: accounts and demos work, chat does not.")
 
     try:
         while True:
             print("\n1) Register")
-            print("2) Login")
-            print("3) Exit")
+            print("2) Login with password")
+            print("3) Enroll RSA key for an account")
+            print("4) Login with RSA challenge-response")
+            print("5) Cryptography demos")
+            print("6) Exit")
             choice = _prompt("Select an option: ")
 
-            if choice == "1":
-                register_flow()
-            elif choice == "2":
-                token = login_flow(client)
-                if token:
-                    _authenticated_menu(client, token)
-            elif choice in ("3", ""):
-                break
-            else:
-                print("Unknown option.")
+            try:
+                if choice == "1":
+                    register_flow()
+                elif choice == "2":
+                    token = login_flow(client)
+                    if token:
+                        _authenticated_menu(client, token)
+                elif choice == "3":
+                    enroll_key_flow()
+                elif choice == "4":
+                    token = challenge_login_flow()
+                    if token:
+                        _authenticated_menu(client, token)
+                elif choice == "5":
+                    demos.run_demo_menu(_prompt)
+                elif choice in ("6", ""):
+                    break
+                else:
+                    print("Unknown option.")
+            except (ValueError, TypeError) as error:
+                print(f"[ERROR] {error}")
     except KeyboardInterrupt:
         print("\nInterrupted.")
     finally:
