@@ -28,7 +28,7 @@ CI runs the lint check and the full suite with coverage on every pull request. A
 
 ## 3. Current inventory
 
-`pytest` collects 154 tests and all of them pass. None are skipped now that the AES module is merged.
+`pytest` collects 218 tests and all of them pass locally. None are skipped now that the AES module is merged. On CI, which has no display, the GUI window tests are skipped.
 
 | File | Owner | Tests | Status | Covers |
 |---|---|---|---|---|
@@ -38,15 +38,14 @@ CI runs the lint check and the full suite with coverage on every pull request. A
 | `test_hashing.py` | Member 4 | 49 | Pass | SHA-256 (FIPS 180-2 vectors), file hashing, HMAC-SHA256 (RFC 4231 vectors), tamper and wrong-key rejection, constant-time comparison, packet HMAC round trip |
 | `test_tamper_demo.py` | Member 4 | 3 | Pass | The demo detects every tampering case and accepts genuine data |
 | `test_benchmarks.py` | Member 4 | 8 | Pass | The hashing, RSA and AES benchmarks run and write valid CSVs (speed is not checked); the benchmark's message packet round-trips and rejects tampering |
-| `test_authentication.py` | Member 6 | 30 | Pass | Registration and login, salted password hashes, lockout and its expiry, fresh single-use challenges, a user's key bound to that user, sessions and their expiry |
+| `test_authentication.py` | Member 6 | 31 | Pass | Registration and login, salted password hashes, lockout and its expiry, fresh single-use challenges, a user's key bound to that user, sessions and their expiry |
+| `test_cli.py` | Member 6 | 27 | Pass | Command-line register, login, lockout and challenge flows, the message loop, the demos, and that passwords and keys are never printed |
+| `test_gui.py` | Member 6 | 36 | Pass | The GUI controller's register, login, challenge, send and demo actions, and the window flows (skipped without a display) |
 | `test_network.py` | Member 1 | 7 | Pass | Length-prefixed packet framing, Unicode, closed connection, size and type limits |
 | `test_replay_protection.py` | Member 1 | 9 | Pass | Counters: duplicate, old, out-of-order and invalid values rejected; directions independent |
 | `test_security_utils.py` | Member 1 | 10 | Pass | Base64 encoding, canonical JSON, the HMAC field excluded from authenticated data |
 | `test_key_management.py` | Member 5 | 0 | Empty | Waiting for the key management module (due 13 December) |
 | `test_integration.py` | Member 1 + Member 4 | 0 | Empty | Waiting for key management and the secure channel |
-
-Member 6's open pull request #14 adds `test_cli.py` and `test_gui.py`. This table will be updated when it is merged.
-
 ## 4. Requirements and the tests that check them
 
 Requirements come from `docs/interfaces.md` and `docs/network_protocol.md`. "Planned" means a test is still needed.
@@ -113,7 +112,9 @@ Line coverage on 13 December 2026:
 | `modules/key_management.py` | Empty |
 | `network/protocol.py`, `replay_protection.py`, `security_utils.py` | 100% |
 | `network/client.py`, `server.py`, `handshake.py`, `secure_channel.py` | 0% (integration tests will cover these) |
-| `ui/cli.py` | 0% (pull request #14 adds `test_cli.py`) |
+| `ui/demos.py` | 97% |
+| `ui/gui.py` | 88% (locally; less on CI, where window tests are skipped) |
+| `ui/cli.py` | 80% |
 
 The modules written so far average 97%. The target is at least 80% line coverage of `modules/`. CI will enforce it with `--cov-fail-under` once the key management module is merged, because an empty file would make the number meaningless.
 
