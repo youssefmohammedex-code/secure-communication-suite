@@ -2,8 +2,13 @@ from queue import Queue
 
 import pytest
 
-from modules.aes_module import EncryptionWorker, decrypt, decrypt_file, encrypt, encrypt_file
-
+from modules.aes_module import (
+    EncryptionWorker,
+    decrypt,
+    decrypt_file,
+    encrypt,
+    encrypt_file,
+)
 
 KEY = bytes(range(32))
 OTHER_KEY = bytes(reversed(KEY))

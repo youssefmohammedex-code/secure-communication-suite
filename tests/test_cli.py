@@ -222,7 +222,7 @@ def test_run_register_login_chat_flow(monkeypatch, capsys):
 
 # Demos ---------------------------------------------------------------------
 
-_NO_INPUT = lambda label: ""  # noqa: E731
+_NO_INPUT = lambda label: ""
 
 
 @pytest.mark.parametrize(

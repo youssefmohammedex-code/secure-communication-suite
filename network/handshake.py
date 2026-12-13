@@ -1,7 +1,6 @@
 
 class HandshakeError(Exception):
     """Raised when secure session establishment fails."""
-    pass
 
 
 def client_handshake(sock, trusted_server_fingerprint):

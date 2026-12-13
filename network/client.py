@@ -1,7 +1,7 @@
 
 import socket
 
-from network.protocol import send_packet, receive_packet
+from network.protocol import receive_packet, send_packet
 
 
 class SecureClient:

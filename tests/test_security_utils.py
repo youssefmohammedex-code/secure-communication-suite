@@ -2,10 +2,10 @@
 import pytest
 
 from network.security_utils import (
-    encode_bytes,
-    decode_bytes,
     canonical_json,
-    get_authenticated_data
+    decode_bytes,
+    encode_bytes,
+    get_authenticated_data,
 )
 
 

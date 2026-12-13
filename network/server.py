@@ -2,8 +2,7 @@
 import socket
 import threading
 
-from network.protocol import send_packet, receive_packet
-
+from network.protocol import receive_packet, send_packet
 
 HOST = "127.0.0.1"
 PORT = 5000

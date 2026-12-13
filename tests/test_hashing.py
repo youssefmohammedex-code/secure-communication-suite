@@ -234,7 +234,7 @@ def test_verify_hmac_rejects_empty_key():
 
 
 def test_verify_hmac_uses_constant_time_compare(monkeypatch):
-    import modules.hashing_module as hashing_module
+    from modules import hashing_module
 
     calls = []
     real_compare = hashing_module._hmac.compare_digest

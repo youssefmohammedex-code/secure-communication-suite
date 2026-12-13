@@ -4,12 +4,7 @@ import struct
 
 import pytest
 
-from network.protocol import (
-    send_packet,
-    receive_packet,
-    receive_exact,
-    MAX_PACKET_SIZE
-)
+from network.protocol import MAX_PACKET_SIZE, receive_exact, receive_packet, send_packet
 
 
 def test_packet_round_trip():
