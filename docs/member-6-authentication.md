@@ -32,7 +32,21 @@ The module keeps all state in process memory (accounts, pending challenges, acti
 
 ## User interface
 
-`ui/cli.py` drives Member 1's `SecureClient`. `main.py` is the entry point: `python main.py [host] [port]`. The main menu offers:
+There are two interfaces over the same logic. `main.py` is the entry point: `python main.py [host] [port]` opens the graphical window, and `python main.py [host] [port] --cli` opens the text menu (also used automatically if tkinter is missing).
+
+### Graphical interface
+
+`ui/gui.py` is a Tkinter window with a header that shows the connection state and the signed-in user, three tabs, a status line, and a warning that the network layer is still plaintext. Screenshots are in `docs/screenshots/` (`gui-account.png`, `gui-chat.png`, `gui-demos.png`).
+
+- **Account:** sign in with a password or an enrolled RSA key, enroll a key, or create an account.
+- **Chat:** a conversation view with colored messages that is only usable while signed in. An ended session sends the user back to sign in.
+- **Crypto Demos:** pick a demo, optionally type the text to use, and read the result in a console-style panel where `[ok]` lines are green and unexpected outcomes are red.
+
+All actions go through a `Controller` class that has no widgets, so it is unit tested without a display. RSA key generation, demos and network calls run on a background thread, so the window stays responsive.
+
+### Text menu
+
+`ui/cli.py` drives Member 1's `SecureClient`. The main menu offers:
 
 1. **Register** a new account (password typed twice, never echoed).
 2. **Login with password.** It calls `SecureClient.authenticate()` first and falls back to local verification while that server-side flow is pending. A locked account gets a clear message.
@@ -45,7 +59,7 @@ After a login the user enters a messaging loop that revalidates the session befo
 
 ## Test results
 
-`tests/test_authentication.py` holds 31 tests and `tests/test_cli.py` holds 27, all passing (178 tests in the whole suite). The authentication tests cover registration and duplicate rejection, input validation, per-user salting, equal login cost for unknown usernames, lockout and cooldown expiry, challenge freshness, single use, expiry and wrong-key rejection, public-key binding to the registered user, and session creation, validation, expiry and logout. The CLI tests script the prompts and cover registration, password login, locked accounts, key enrollment, challenge login (including another user's key and replay), the messaging loop, offline start, every demo's expected outcomes, and that neither passwords nor keys are printed. Line coverage is 97% for `modules/authentication.py`, 80% for `ui/cli.py` and 97% for `ui/demos.py`. Time-dependent cases replace the module clock with one the test controls, so lockout, challenge expiry and session expiry are tested without real delays. The CI lint (`ruff check . --select E9,F63,F7,F82`) passes. Tests generate ephemeral keys in memory and never print password or token material.
+`tests/test_authentication.py` holds 31 tests and `tests/test_cli.py` holds 27 and `tests/test_gui.py` holds 36, all passing (214 tests in the whole suite). The window tests skip themselves on a machine with no display. The authentication tests cover registration and duplicate rejection, input validation, per-user salting, equal login cost for unknown usernames, lockout and cooldown expiry, challenge freshness, single use, expiry and wrong-key rejection, public-key binding to the registered user, and session creation, validation, expiry and logout. The CLI tests script the prompts and cover registration, password login, locked accounts, key enrollment, challenge login (including another user's key and replay), the messaging loop, offline start, every demo's expected outcomes, and that neither passwords nor keys are printed. Line coverage is 97% for `modules/authentication.py`, 80% for `ui/cli.py` and 97% for `ui/demos.py`. Time-dependent cases replace the module clock with one the test controls, so lockout, challenge expiry and session expiry are tested without real delays. The CI lint (`ruff check . --select E9,F63,F7,F82`) passes. Tests generate ephemeral keys in memory and never print password or token material.
 
 ## Phase 3 presentation notes
 

@@ -137,6 +137,8 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 | FR-U7 | Passwords are entered without echo (`getpass`) and never printed | ui | M |
 | FR-U8 | Errors are shown as clear messages, not stack traces; a feature whose module is unavailable reports that instead of crashing | ui | M |
 | FR-U9 | While the network layer is plaintext, the CLI shows a visible development-mode warning | ui | S |
+| FR-U10 | A graphical window (`ui/gui.py`, started by `python main.py`) offers the same functions as the CLI in three tabs: Account (register, password login, RSA key enrollment and challenge-response login), Chat and Crypto Demos. The text menu remains available with `--cli` and is used automatically if tkinter is missing | ui | S |
+| FR-U11 | The window never freezes: slow work (RSA key generation, demos, network calls) runs on a background thread. Password fields are masked and cleared after use, and private keys are never shown or saved | ui | S |
 
 ### 3.6 Other modules (for traceability)
 
@@ -242,3 +244,4 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 | CLI: challenge-response login, AES, RSA, hashing and tamper demos | FR-U1, FR-U3 to FR-U5 | Done in this branch |
 | CLI: key management demo | FR-U6 | Waiting for Member 5; the CLI reports the module as unavailable |
 | CLI: error handling and dev-mode warning | FR-U8, FR-U9 | Done in this branch |
+| Graphical interface | FR-U10, FR-U11 | Done in this branch (`ui/gui.py`, `tests/test_gui.py`, screenshots in `docs/screenshots/`) |
