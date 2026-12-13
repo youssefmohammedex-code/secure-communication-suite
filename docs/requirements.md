@@ -76,6 +76,8 @@ Python 3.12 or newer, PyCryptodome, Windows, Linux or macOS. Client and server r
 - Binary data is sent as Base64 inside JSON, framed with a 4-byte length prefix. Maximum packet size is 1 MB.
 - The development network version is plaintext. Real passwords must not be used with it until the secure channel is integrated.
 - The server is trusted to hold the user database and the session secret.
+- A client knows a trusted fingerprint of the server's public key before the key exchange (`docs/architecture.md` section 4).
+- Unauthenticated users may only connect and attempt registration or login; authenticated users may exchange application messages. The server operator starts the server and never reads user secrets, which are never logged.
 - No private keys, passwords or generated credentials are committed to GitHub.
 
 ## 3. Functional Requirements
@@ -188,6 +190,7 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 |---|---|
 | NFR-P1 | One password hash or check takes well under 1 second on an ordinary laptop |
 | NFR-P2 | Chat latency on localhost is not noticeable to the user |
+| NFR-P3 | Per-message cost is dominated by AES and HMAC, not RSA; RSA is used only during the handshake (`benchmarks/README.md`) |
 
 ### 4.4 Maintainability and quality
 
@@ -234,7 +237,15 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 4. **Defaults (decided, adjustable).** 5 failed attempts, 5-minute lock, 60-second challenge lifetime, 1-hour session, 200,000 PBKDF2 iterations.
 5. **Key management (open, Member 5).** `modules/key_management.py` is not yet delivered, so FR-K1 to FR-K4 and the CLI key-management demo (FR-U6) depend on it.
 
-## 8. Implementation Status
+## 8. Security Scope and Limitations
+
+The suite is educational and inspired by TLS. It is not a complete TLS implementation and does not replace audited production protocols (`docs/architecture.md` section 8). With static RSA key transport, later disclosure of the server's private key could expose the session keys of recorded handshakes, unlike an ephemeral key-agreement design (`docs/member-3-rsa.md`). Authentication state is held in memory only and is lost when the server restarts, and challenge-response private keys are held in the client's memory only. These limits are accepted for the course project.
+
+## 9. Verification
+
+Each functional and security requirement is checked by the tests catalogued in `docs/test_plan.md` section 4, which maps requirements to tests. Requirements marked there as "planned" are verified once the owning module is merged. Section 5 above maps each user story to its tests. CI runs the lint and the full test suite and must pass before any change reaches `main`.
+
+## 10. Implementation Status
 
 | Area | Requirements | Status |
 |---|---|---|
