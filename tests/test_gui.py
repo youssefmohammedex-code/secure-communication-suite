@@ -4,6 +4,7 @@ The Controller holds all the logic and needs no display, so most tests run
 anywhere. The window tests are skipped when no display is available (CI).
 """
 
+import gc
 import time
 import tkinter as tk
 
@@ -257,9 +258,24 @@ def app():
     window = _open_window()
     if window is None:
         pytest.skip("no display available")
-    window.withdraw()
-    yield window
-    window.destroy()
+    try:
+        window.withdraw()
+        yield window
+    finally:
+        # Cancel pending Tcl callbacks before destroying the interpreter's widgets.
+        for callback_id in window.tk.splitlist(window.tk.call("after", "info")):
+            window.after_cancel(callback_id)
+        window.destroy()
+
+        # Release Tk variables on the thread that created them, even if pytest
+        # still holds a reference to the App instance.
+        for name in (
+            "login_user", "login_pass", "reg_user", "reg_pass",
+            "reg_confirm", "chat_text", "demo_text",
+        ):
+            delattr(window, name)
+        del window
+        gc.collect()
 
 
 def test_window_starts_offline_and_signed_out(app):
