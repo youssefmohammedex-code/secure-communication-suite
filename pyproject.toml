@@ -24,3 +24,7 @@ extend-select = [
 
 # The GUI worker intentionally catches and reports exceptions.
 "ui/gui.py" = ["BLE001"]
+
+# Preserve existing benchmark zip behavior.
+"benchmarks/plot_results.py" = ["B905"]
+"tests/test_benchmarks.py" = ["B905"]
