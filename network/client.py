@@ -1,131 +1,335 @@
 
-import socket
+"""Encrypted TCP client for the Secure Communication Suite."""
 
-from network.protocol import receive_packet, send_packet
+import json
+import os
+import socket
+from contextlib import suppress
+
+from network.handshake import HandshakeError, client_handshake
+
+HOST = "127.0.0.1"
+PORT = 5000
+
+CONNECT_TIMEOUT = 15.0
+CLIENT_TIMEOUT = 300.0
+DISCONNECT_TIMEOUT = 5.0
+
+MAX_MESSAGE_BYTES = 16 * 1024
+MAX_APPLICATION_PACKET_BYTES = 64 * 1024
+
+
+class ClientError(ConnectionError):
+    """Raised when the secure client protocol fails."""
 
 
 class SecureClient:
+    """Manage an encrypted connection to a trusted server."""
 
-    def __init__(self):
+    def __init__(self, trusted_server_fingerprint=None):
         self.sock = None
+        self.channel = None
         self.connected = False
+        self.session_id = None
 
-    def connect(self, host="127.0.0.1", port=5000):
-        """Connect to the server."""
-
-        self.sock = socket.socket(
-            socket.AF_INET,
-            socket.SOCK_STREAM
+        self.trusted_server_fingerprint = (
+            trusted_server_fingerprint
         )
 
-        self.sock.settimeout(300)
+        self._awaiting_response = False
+
+    def _close(self):
+        """Close the socket and clear the current session."""
+
+        sock = self.sock
+
+        self.sock = None
+        self.channel = None
+        self.connected = False
+        self.session_id = None
+        self._awaiting_response = False
+
+        if sock is not None:
+            with suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+
+            with suppress(OSError):
+                sock.close()
+
+    def _require_connection(self):
+        """Ensure a verified secure connection exists."""
+
+        if (
+            not self.connected
+            or self.sock is None
+            or self.channel is None
+        ):
+            raise ConnectionError(
+                "Client is not securely connected"
+            )
+
+    def _send_packet(self, packet):
+        """Serialize and send an encrypted application packet."""
+
+        serialized = json.dumps(
+            packet,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+
+        if (
+            len(serialized.encode("utf-8"))
+            > MAX_APPLICATION_PACKET_BYTES
+        ):
+            raise ValueError(
+                "Application packet is too large"
+            )
+
+        self.channel.send(serialized)
+
+    def _receive_packet(self):
+        """Receive and validate an encrypted application packet."""
+
+        serialized = self.channel.receive()
+
+        if (
+            len(serialized.encode("utf-8"))
+            > MAX_APPLICATION_PACKET_BYTES
+        ):
+            raise ClientError(
+                "Server application packet is too large"
+            )
+
+        packet = json.loads(serialized)
+
+        if not isinstance(packet, dict):
+            raise ClientError(
+                "Invalid server application packet"
+            )
+
+        if set(packet) != {"type", "message"}:
+            raise ClientError(
+                "Invalid server packet fields"
+            )
+
+        if not isinstance(packet["type"], str):
+            raise ClientError(
+                "Invalid server packet type"
+            )
+
+        if not isinstance(packet["message"], str):
+            raise ClientError(
+                "Invalid server message"
+            )
+
+        return packet
+
+    def connect(
+        self,
+        host=HOST,
+        port=PORT,
+        trusted_server_fingerprint=None,
+    ):
+        """Establish a verified encrypted connection."""
+
+        if self.connected:
+            raise ClientError(
+                "Client is already connected"
+            )
+
+        self._close()
+
+        fingerprint = trusted_server_fingerprint
+
+        if fingerprint is None:
+            fingerprint = self.trusted_server_fingerprint
+
+        if fingerprint is None:
+            fingerprint = os.environ.get(
+                "SCS_SERVER_FINGERPRINT"
+            )
+
+        if (
+            not isinstance(fingerprint, str)
+            or not fingerprint.strip()
+        ):
+            raise ClientError(
+                "A trusted server fingerprint is required"
+            )
 
         try:
-            self.sock.connect((host, port))
+            self.sock = socket.create_connection(
+                (host, port),
+                timeout=CONNECT_TIMEOUT,
+            )
 
-            welcome = receive_packet(self.sock)
+            self.channel = client_handshake(
+                self.sock,
+                fingerprint,
+            )
 
+            # Verify the encrypted welcome before marking
+            # the connection as successfully established.
+            welcome = self._receive_packet()
+
+            if welcome["type"] != "welcome":
+                raise ClientError(
+                    "Expected encrypted server welcome"
+                )
+
+            if (
+                welcome["message"]
+                != "Secure connection established"
+            ):
+                raise ClientError(
+                    "Invalid encrypted server welcome"
+                )
+
+            self.sock.settimeout(CLIENT_TIMEOUT)
+
+            self.session_id = self.channel.session_id
+            self.trusted_server_fingerprint = fingerprint
             self.connected = True
 
-            print("[CLIENT] Connected successfully")
-            print("[SERVER]", welcome.get("message"))
+            print("[CLIENT] Secure connection established")
+            print("[CLIENT] Server identity verified")
+            print("[SERVER]", welcome["message"])
 
             return True
 
-        except Exception:
-            self.sock.close()
-            self.sock = None
-            self.connected = False
+        except HandshakeError as error:
+            self._close()
+
+            raise ClientError(
+                "Secure handshake rejected"
+            ) from error
+
+        except (OSError, ValueError, TypeError):
+            self._close()
             raise
 
     def authenticate(self, username, password):
-        """Authentication will be integrated later."""
+        """Server-side authentication is reserved for B7."""
 
         raise NotImplementedError(
-            "Authentication is not implemented yet"
+            "Server-side authentication is not implemented yet"
         )
 
     def send_message(self, message):
-        """Send a message to the server."""
+        """Encrypt and send one application message."""
 
-        if not self.connected:
-            raise ConnectionError("Client is not connected")
+        self._require_connection()
 
-        send_packet(self.sock, {
-            "type": "message",
-            "message": message
-        })
+        if self._awaiting_response:
+            raise ClientError(
+                "Receive the previous response first"
+            )
+
+        if not isinstance(message, str):
+            raise TypeError(
+                "Message must be a string"
+            )
+
+        if len(message.encode("utf-8")) > MAX_MESSAGE_BYTES:
+            raise ValueError(
+                "Message is too large"
+            )
+
+        try:
+            self._send_packet(
+                {
+                    "type": "message",
+                    "message": message,
+                }
+            )
+
+            self._awaiting_response = True
+
+        except (OSError, ValueError, TypeError):
+            self._close()
+            raise
 
     def receive_message(self):
-        """Receive a response from the server."""
+        """Receive and decrypt the response to a message."""
 
-        if not self.connected:
-            raise ConnectionError("Client is not connected")
+        self._require_connection()
 
-        packet = receive_packet(self.sock)
+        if not self._awaiting_response:
+            raise ClientError(
+                "No pending server response"
+            )
 
-        return packet.get("message", "")
+        try:
+            packet = self._receive_packet()
+
+            if packet["type"] not in {"response", "error"}:
+                raise ClientError(
+                    "Unexpected server response"
+                )
+
+            self._awaiting_response = False
+
+        except (OSError, ValueError, TypeError):
+            self._close()
+            raise
+
+        if packet["type"] == "error":
+            raise ValueError(
+                f"Server rejected request: {packet['message']}"
+            )
+
+        return packet["message"]
 
     def disconnect(self):
-        """Close the server connection."""
+        """Request secure disconnection and clear session state."""
 
-        if self.sock is not None:
+        graceful = False
 
-            try:
-                if self.connected:
-                    send_packet(self.sock, {
-                        "type": "disconnect"
-                    })
+        try:
+            if (
+                self.connected
+                and self.channel is not None
+                and self.sock is not None
+            ):
+                self.sock.settimeout(DISCONNECT_TIMEOUT)
 
-            except OSError:
-                pass
+                # Consume an outstanding response before
+                # requesting a graceful disconnection.
+                if self._awaiting_response:
+                    packet = self._receive_packet()
 
-            finally:
-                self.sock.close()
-                self.sock = None
+                    if packet["type"] not in {
+                        "response",
+                        "error",
+                    }:
+                        raise ClientError(
+                            "Unexpected pending response"
+                        )
 
-        self.connected = False
+                    self._awaiting_response = False
 
-        print("[CLIENT] Disconnected")
+                self._send_packet(
+                    {"type": "disconnect"}
+                )
 
+                goodbye = self._receive_packet()
 
-def main():
+                if goodbye["type"] != "goodbye":
+                    raise ClientError(
+                        "Invalid disconnect response"
+                    )
 
-    client = SecureClient()
+                graceful = True
 
-    print("=" * 50)
-    print("SECURE COMMUNICATION SUITE")
-    print("Development Client - Plaintext Mode")
-    print("=" * 50)
+        except (OSError, ValueError, TypeError):
+            graceful = False
 
-    try:
-        client.connect()
+        finally:
+            self._close()
 
-        print("\nType a message to send to the server.")
-        print("Type 'exit' to disconnect.\n")
+        if graceful:
+            print("[CLIENT] Secure disconnect completed")
 
-        while True:
-
-            message = input("You: ")
-
-            if message.lower() == "exit":
-                break
-
-            client.send_message(message)
-
-            response = client.receive_message()
-
-            print(f"Server: {response}")
-
-    except (ConnectionError, OSError, ValueError) as error:
-        print(f"[ERROR] {error}")
-
-    except KeyboardInterrupt:
-        print("\n[CLIENT] Closing...")
-
-    finally:
-        client.disconnect()
-
-
-if __name__ == "__main__":
-    main()
+        return graceful
