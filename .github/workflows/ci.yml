@@ -48,3 +48,8 @@ jobs:
           if skipped:
               sys.exit(f"CI requires all tests to run. Found {len(skipped)} skipped tests.")
           PY
+
+      - name: Coverage threshold (application code)
+        # Application code only, not tests, scripts or benchmarks. The
+        # test plan (docs/test_plan.md) sets the 80% floor.
+        run: python -m coverage report --include="modules/*,network/*,ui/*" --fail-under=80
