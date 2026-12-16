@@ -9,7 +9,7 @@ import os
 
 import pytest
 
-from benchmarks import bench_aes, bench_hashing, bench_rsa
+from benchmarks import bench_aes, bench_channel, bench_hashing, bench_rsa
 from modules import aes_module
 
 
@@ -87,6 +87,26 @@ def test_worker_batch_matches_direct_encryption():
 def test_aes_quick_mode_runs(tmp_path, capsys):
     bench_aes.main(["--quick", "--output", str(tmp_path / "aes.csv")])
     assert "Wrote 19 rows" in capsys.readouterr().out
+
+
+def test_channel_benchmark_writes_csv(tmp_path):
+    output = tmp_path / "channel.csv"
+    rows = bench_channel.run(repeats=2, target=0.001, output=output, quiet=True)
+
+    with open(output, newline="", encoding="utf-8") as handle:
+        written = list(csv.DictReader(handle))
+
+    assert len(rows) == len(written) == 5
+    assert set(written[0]) == set(bench_hashing.FIELDS)
+    assert written[0]["operation"] == "channel_round_trip"
+    assert all(float(r["median_us"]) > 0 for r in written)
+
+
+def test_channel_quick_mode_runs(tmp_path, capsys):
+    bench_channel.main(["--quick", "--output", str(tmp_path / "channel.csv")])
+    out = capsys.readouterr().out
+    assert "Wrote 5 rows" in out
+    assert "per round trip" in out
 
 
 def test_quick_mode_runs(tmp_path, capsys):

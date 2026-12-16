@@ -378,3 +378,29 @@ def test_invalid_session_id(session_id):
 
     with pytest.raises(ValueError):
         SecureChannel(None, session_id, *keys)
+
+
+def test_messages_use_no_rsa(channels, monkeypatch):
+    """NFR-P3: after the handshake, sending and receiving never touches RSA."""
+
+    from Crypto.Cipher import PKCS1_OAEP
+    from Crypto.PublicKey import RSA
+    from Crypto.Signature import pss
+
+    from modules import rsa_module
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("RSA used while exchanging messages")
+
+    for name in ("generate_key_pair", "encrypt", "decrypt", "sign", "verify",
+                 "hybrid_encrypt", "hybrid_decrypt"):
+        monkeypatch.setattr(rsa_module, name, forbidden)
+    monkeypatch.setattr(PKCS1_OAEP, "new", forbidden)
+    monkeypatch.setattr(pss, "new", forbidden)
+    monkeypatch.setattr(RSA, "import_key", forbidden)
+    monkeypatch.setattr(RSA, "generate", forbidden)
+
+    client, server = channels
+    for text in ("hello", "مرحبا", "x" * 1024):
+        assert server.decrypt_message(client.encrypt_message(text)) == text
+        assert client.decrypt_message(server.encrypt_message(text)) == text

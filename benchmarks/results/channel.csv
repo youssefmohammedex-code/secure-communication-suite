@@ -1,0 +1,6 @@
+operation,implementation,size_bytes,repeats,loops,median_us,min_us,stdev_us,throughput_mb_s,python,pycryptodome,machine
+channel_round_trip,SecureChannel,1024,7,974,204.944,204.336,0.511,4.77,3.12.10,4.7.0,"Windows 11, AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD"
+part_aes_encrypt,aes_module,1024,7,7384,53.885,53.727,0.129,18.12,3.12.10,4.7.0,"Windows 11, AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD"
+part_aes_decrypt,aes_module,1024,7,3703,54.178,53.877,0.172,18.03,3.12.10,4.7.0,"Windows 11, AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD"
+part_hmac_generate,hashing_module,1024,7,16004,23.58,23.408,0.152,41.42,3.12.10,4.7.0,"Windows 11, AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD"
+part_hmac_verify,hashing_module,1024,7,15904,24.982,24.911,0.061,39.09,3.12.10,4.7.0,"Windows 11, AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD"
