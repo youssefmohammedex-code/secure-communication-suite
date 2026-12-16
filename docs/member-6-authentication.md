@@ -1,3 +1,7 @@
+> **Historical module notes.** The following describes the pre-integration UI and test counts.
+> Phase B replaced local account flows with verified TCP, server-held sessions and offline demos only.
+> See [current interfaces](interfaces.md), [protocol](network_protocol.md) and [verification](phase-b.md).
+
 # Member 6 report and Phase 3 demo
 
 ## Literature survey

@@ -10,6 +10,7 @@ removed afterwards.
 import os
 import tempfile
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 from Crypto.Random import get_random_bytes
 
@@ -73,6 +74,13 @@ def aes_demo(prompt: Prompt) -> None:
     except ValueError:
         accepted = False
     _result("Decrypt with a wrong key", accepted, False)
+
+    # Independent records, each encrypted with its own fresh GCM nonce.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        records = [plaintext + bytes([i]) for i in range(4)]
+        encrypted = list(pool.map(lambda data: aes_module.encrypt(data, key), records))
+        restored = list(pool.map(lambda item: aes_module.decrypt(item, key), encrypted))
+    _result("Parallel AES round trip", restored == records, True)
 
     second = aes_module.encrypt(plaintext, key)
     _result(
@@ -208,6 +216,14 @@ def key_management_demo(prompt: Prompt) -> None:
     _result("AES and HMAC keys are 32 bytes", len(aes_key) == len(hmac_key) == 32, True)
     _result("AES and HMAC keys are different", aes_key != hmac_key, True)
 
+    with key_management.temporary_keystore():
+        password = get_random_bytes(32).hex()
+        key_management.save_key("demo", aes_key, password)
+        _result("Encrypted store and load", key_management.load_key("demo", password) == aes_key, True)
+        rotated = key_management.rotate_key("demo", password)
+        _result("Rotation changes key", rotated != aes_key, True)
+        _result("Rotated key expired", key_management.is_key_expired("demo"), False)
+
     _, public_key = rsa_module.generate_key_pair()
     fingerprint = key_management.get_fingerprint(public_key)
     print(f"  public key fingerprint: {fingerprint}")
@@ -245,7 +261,7 @@ def run_demo_menu(prompt: Prompt) -> None:
         choice = prompt("Select a demo: ")
         if choice in ("", str(len(DEMOS) + 1)):
             return
-        if not choice.isdigit() or not 1 <= int(choice) <= len(DEMOS):
+        if choice not in {str(i) for i in range(1, len(DEMOS) + 1)}:
             print("Unknown option.")
             continue
 

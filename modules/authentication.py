@@ -20,7 +20,7 @@ random, single-use and expires, so a captured signature cannot be replayed.
 
 State lives in process memory only. Nothing is written to disk, so no password,
 salt or session token is persisted or committed. The server owns this state: it
-creates sessions and validates the tokens clients present.
+creates and validates tokens retained by individual connection handlers.
 """
 
 import secrets
@@ -52,7 +52,7 @@ _SESSION_TOKEN_BYTES = 32
 _SESSION_TTL_SECONDS = 3600
 
 
-@dataclass
+@dataclass(repr=False)
 class _Account:
     salt: bytes
     derived_key: bytes
@@ -61,20 +61,20 @@ class _Account:
     locked_until: float = 0.0
 
 
-@dataclass
+@dataclass(repr=False)
 class _Session:
     username: str
     expires_at: float
 
 
-@dataclass
+@dataclass(repr=False)
 class _Challenge:
     value: bytes
     expires_at: float
     used: bool = False
 
 
-@dataclass
+@dataclass(repr=False)
 class _Store:
     """All authentication state for one server process."""
 
@@ -155,7 +155,8 @@ def set_user_public_key(username: str, public_key: bytes) -> bool:
     # False for a bad signature even with a valid key, so validate the key by
     # importing it rather than by a verification result.
     try:
-        rsa_module._import_key(bytes(public_key))
+        if rsa_module._import_key(bytes(public_key)).has_private():
+            return False
     except (ValueError, IndexError, TypeError) as exc:
         raise ValueError("Invalid RSA public key") from exc
 
@@ -191,6 +192,8 @@ def login_user(username: str, password: str) -> bool:
         return False
 
     if _account_is_locked(account):
+        # Match the work of unknown-user and incorrect-password failures.
+        _derive_key(password, _DUMMY_SALT)
         return False
 
     candidate = _derive_key(password, account.salt)
@@ -237,6 +240,11 @@ def generate_challenge() -> bytes:
     return value
 
 
+def discard_challenge(challenge: bytes) -> None:
+    """Cancel an unfinished challenge when its connection changes state."""
+    _store.challenges.pop(challenge, None)
+
+
 def verify_challenge(
     challenge: bytes, signature: bytes, public_key: bytes
 ) -> bool:
@@ -249,13 +257,12 @@ def verify_challenge(
     if not isinstance(challenge, (bytes, bytearray)):
         return False
 
-    record = _store.challenges.get(bytes(challenge))
+    record = _store.challenges.pop(bytes(challenge), None)
     if record is None or record.used or record.expires_at <= _now():
         return False
 
     # Single-use: consume it regardless of whether the signature checks out.
     record.used = True
-    del _store.challenges[record.value]
 
     return rsa_module.verify(bytes(challenge), signature, public_key)
 

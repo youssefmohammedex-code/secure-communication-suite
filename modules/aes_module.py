@@ -10,7 +10,6 @@ from tempfile import NamedTemporaryFile
 from Crypto.Cipher import AES
 from Crypto.Random import get_random_bytes
 
-
 _KEY_SIZE = 32
 _NONCE_SIZE = 12
 _TAG_SIZE = 16

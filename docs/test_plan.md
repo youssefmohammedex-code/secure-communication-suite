@@ -1,3 +1,6 @@
+> For Phase B regression counts, current security coverage and the real accept-loop suite see
+> [Phase B verification](phase-b.md). Earlier module counts below describe their original milestones.
+
 # Test Plan
 
 Owner: Member 4 (hashing and testing lead). Status as of 13 December 2026.
@@ -22,11 +25,11 @@ CI runs the lint check and the full suite with coverage on every pull request. A
 |---|---|---|
 | Unit | Each function against its interface in `docs/interfaces.md`, including published test vectors where they exist | `tests/test_<module>.py` |
 | Negative (security) | Tampered, replayed, malformed or wrongly keyed data is rejected | Same files; test names start with `test_..._rejects_` or describe the attack |
-| Integration | Modules working together over a real socket: handshake, encrypted messages, replay rejection | `tests/test_integration.py` |
+| Integration | Modules working together over a real socket: handshake, encrypted messages, replay rejection | `tests/test_phase_b.py`, `tests/test_secure_client.py`, `tests/test_secure_server.py`, `tests/test_phase_c.py` |
 | Demo | Tamper detection shown end to end for the presentation | `scripts/tamper_demo.py`, run by `tests/test_tamper_demo.py` |
 | Performance | Timing of hashing, HMAC, AES and RSA operations for the report | `benchmarks/` (section 7) |
 
-## 3. Current inventory
+## 3. Historical module inventory
 
 `pytest` collects 218 tests and all of them pass locally. None are skipped now that the AES module is merged. On CI, which has no display, the GUI window tests are skipped.
 
@@ -45,7 +48,8 @@ CI runs the lint check and the full suite with coverage on every pull request. A
 | `test_replay_protection.py` | Member 1 | 9 | Pass | Counters: duplicate, old, out-of-order and invalid values rejected; directions independent |
 | `test_security_utils.py` | Member 1 | 10 | Pass | Base64 encoding, canonical JSON, the HMAC field excluded from authenticated data |
 | `test_key_management.py` | Member 5 | 0 | Empty | Waiting for the key management module (due 13 December) |
-| `test_integration.py` | Member 1 + Member 4 | 0 | Empty | Waiting for key management and the secure channel |
+| Integration (original plan) | Member 1 + Member 4 | 0 | Planned at this milestone | See the implemented suites in section 5 below |
+
 ## 4. Requirements and the tests that check them
 
 Requirements come from `docs/interfaces.md` and `docs/network_protocol.md`. "Planned" means a test is still needed.
@@ -78,9 +82,9 @@ Requirements come from `docs/interfaces.md` and `docs/network_protocol.md`. "Pla
 | AES and HMAC keys are separate and 32 bytes | Planned (Member 5) |
 | Private keys are stored encrypted; expired keys are rejected | Planned (Member 5) |
 | Public keys are checked against trusted fingerprints | Planned (Member 5, Member 1) |
-| End-to-end encrypted chat over TCP | Planned (integration) |
+| End-to-end encrypted chat over TCP | `test_phase_b.py`, `test_secure_client.py`, `test_secure_server.py` |
 
-## 5. Tests each module still needs
+## 5. Module test objectives and implemented integration checks
 
 These follow the interfaces in `docs/interfaces.md`. Each owner adds them in their own pull request. The AES (Member 2) and authentication (Member 6) tests are now merged and cover what this section asked for.
 
@@ -92,7 +96,10 @@ These follow the interfaces in `docs/interfaces.md`. Each owner adds them in the
 - `rotate_key` produces a new key; `is_key_expired` and loading reject expired keys.
 - Tests write to a temporary folder, never to the repository.
 
-**Integration (Member 1 and Member 4), `test_integration.py`**
+**Integration (Member 1 and Member 4)**
+
+`tests/test_phase_b.py` exercises the listening server and client workflows. `tests/test_secure_client.py` and `tests/test_secure_server.py` check both endpoints. `tests/test_phase_c.py` covers frame deadlines, identity startup and other hardening regressions.
+
 - Server and client complete the handshake on a local port and exchange messages in both directions.
 - A packet modified in transit is rejected and the connection stays safe.
 - A replayed packet is rejected.

@@ -5,44 +5,23 @@ server is needed. Accounts and keys are created in memory for each test.
 """
 
 import pytest
+from fake_client import FakeClient
 
 from modules import authentication
 from ui import cli, demos
 
 
 @pytest.fixture(autouse=True)
-def fresh_state():
+def fresh_state(monkeypatch):
     authentication.reset_state()
-    cli._client_private_keys.clear()
+    monkeypatch.setenv("SCS_SERVER_FINGERPRINT", "test-pin")
     yield
     authentication.reset_state()
-    cli._client_private_keys.clear()
 
 
-class FakeClient:
-    """Stands in for SecureClient: no network, authenticate not wired yet."""
-
-    def __init__(self, connected=True):
-        self.connected = connected
-        self.sent = []
-
-    def authenticate(self, username, password):
-        raise NotImplementedError
-
-    def send_message(self, message):
-        if not self.connected:
-            raise ConnectionError("Client is not connected")
-        self.sent.append(message)
-
-    def receive_message(self):
-        return f"Server received: {self.sent[-1]}"
-
-    def connect(self, host="127.0.0.1", port=5000):
-        if not self.connected:
-            raise ConnectionRefusedError("refused")
-
-    def disconnect(self):
-        pass
+@pytest.fixture
+def controller():
+    return cli.Controller(client=FakeClient())
 
 
 def script(monkeypatch, answers=(), passwords=()):
@@ -58,133 +37,139 @@ def script(monkeypatch, answers=(), passwords=()):
 # Registration and password login ------------------------------------------
 
 
-def test_register_flow_creates_account(monkeypatch, capsys):
+def test_register_flow_creates_account(controller, monkeypatch, capsys):
     script(monkeypatch, ["alice"], ["pw", "pw"])
-    cli.register_flow()
+    cli.register_flow(controller)
     assert "registered" in capsys.readouterr().out
     assert authentication.login_user("alice", "pw")
 
 
-def test_register_flow_rejects_mismatched_passwords(monkeypatch, capsys):
+def test_register_flow_rejects_mismatched_passwords(controller, monkeypatch, capsys):
     script(monkeypatch, ["alice"], ["pw", "different"])
-    cli.register_flow()
-    assert "did not match" in capsys.readouterr().out
+    cli.register_flow(controller)
+    assert "do not match" in capsys.readouterr().out
     assert not authentication.login_user("alice", "pw")
 
 
-def test_register_flow_reports_taken_username(monkeypatch, capsys):
+def test_register_flow_reports_taken_username(controller, monkeypatch, capsys):
     authentication.register_user("alice", "pw")
     script(monkeypatch, ["alice"], ["other", "other"])
-    cli.register_flow()
+    cli.register_flow(controller)
     assert "already taken" in capsys.readouterr().out
 
 
-def test_login_flow_success_returns_valid_session(monkeypatch):
+def test_login_flow_success_returns_valid_session(controller, monkeypatch):
     authentication.register_user("alice", "pw")
     script(monkeypatch, ["alice"], ["pw"])
-    token = cli.login_flow(FakeClient())
-    assert token and authentication.validate_session(token)
+    success = cli.login_flow(controller)
+    assert success and controller.logged_in
 
 
-def test_login_flow_wrong_password_returns_none(monkeypatch, capsys):
+def test_login_flow_wrong_password_returns_false(controller, monkeypatch, capsys):
     authentication.register_user("alice", "pw")
     script(monkeypatch, ["alice"], ["wrong"])
-    assert cli.login_flow(FakeClient()) is None
+    assert cli.login_flow(controller) is False
     assert "Invalid username or password" in capsys.readouterr().out
 
 
-def test_login_flow_reports_locked_account(monkeypatch, capsys):
+def test_login_flow_reports_locked_account(controller, monkeypatch, capsys):
     authentication.register_user("alice", "pw")
     for _ in range(authentication._MAX_FAILED_ATTEMPTS):
         authentication.login_user("alice", "wrong")
     script(monkeypatch, ["alice"], ["pw"])
-    assert cli.login_flow(FakeClient()) is None
+    assert cli.login_flow(controller) is False
     assert "locked" in capsys.readouterr().out
 
 
-def test_password_is_never_printed(monkeypatch, capsys):
+def test_password_is_never_printed(controller, monkeypatch, capsys):
     script(monkeypatch, ["alice"], ["s3cret-pass", "s3cret-pass"])
-    cli.register_flow()
+    cli.register_flow(controller)
     script(monkeypatch, ["alice"], ["s3cret-pass"])
-    cli.login_flow(FakeClient())
+    cli.login_flow(controller)
     assert "s3cret-pass" not in capsys.readouterr().out
 
 
 # RSA challenge-response ----------------------------------------------------
 
 
-def test_enroll_then_challenge_login(monkeypatch, capsys):
+def test_enroll_then_challenge_login(controller, monkeypatch, capsys):
     authentication.register_user("alice", "pw")
     script(monkeypatch, ["alice"], ["pw"])
-    cli.enroll_key_flow()
-    assert "alice" in cli._client_private_keys
+    cli.enroll_key_flow(controller)
+    assert "alice" in controller._private_keys
 
     script(monkeypatch, ["alice"])
-    token = cli.challenge_login_flow()
+    success = cli.challenge_login_flow(controller)
     output = capsys.readouterr().out
-    assert token and authentication.validate_session(token)
+    assert success and controller.logged_in
     assert "RSA challenge-response" in output
-    assert "Replaying the same response: rejected" in output
+    assert not authentication._store.challenges
 
 
-def test_enroll_requires_correct_password(monkeypatch, capsys):
+def test_enroll_requires_correct_password(controller, monkeypatch, capsys):
     authentication.register_user("alice", "pw")
     script(monkeypatch, ["alice"], ["wrong"])
-    cli.enroll_key_flow()
-    assert "alice" not in cli._client_private_keys
+    cli.enroll_key_flow(controller)
+    assert "alice" not in controller._private_keys
     assert "Invalid username or password" in capsys.readouterr().out
 
 
-def test_challenge_login_without_enrolled_key(monkeypatch, capsys):
+def test_challenge_login_without_enrolled_key(controller, monkeypatch, capsys):
     authentication.register_user("alice", "pw")
     script(monkeypatch, ["alice"])
-    assert cli.challenge_login_flow() is None
+    assert cli.challenge_login_flow(controller) is False
     assert "Enroll a key first" in capsys.readouterr().out
 
 
-def test_challenge_login_with_another_users_key_fails(monkeypatch):
+def test_challenge_login_with_another_users_key_fails(controller, monkeypatch):
     authentication.register_user("alice", "pw")
     authentication.register_user("mallory", "pw2")
     script(monkeypatch, ["mallory"], ["pw2"])
-    cli.enroll_key_flow()
+    cli.enroll_key_flow(controller)
     script(monkeypatch, ["alice"], ["pw"])
-    cli.enroll_key_flow()
+    cli.enroll_key_flow(controller)
     # Mallory's client now holds alice's private key under alice's name only;
     # swapping in mallory's key for alice must fail against alice's bound key.
-    cli._client_private_keys["alice"] = cli._client_private_keys["mallory"]
+    controller._private_keys["alice"] = controller._private_keys["mallory"]
     script(monkeypatch, ["alice"])
-    assert cli.challenge_login_flow() is None
+    assert cli.challenge_login_flow(controller) is False
 
 
 # Messaging loop ------------------------------------------------------------
 
 
-def test_message_loop_sends_and_quits(monkeypatch, capsys):
+def test_message_loop_sends_and_quits(controller, monkeypatch, capsys):
     authentication.register_user("alice", "pw")
-    token = authentication.create_session("alice")
-    client = FakeClient()
+    assert controller.login_password("alice", "pw").ok
+    client = controller.client
     script(monkeypatch, ["hello", "/quit"])
-    cli.message_loop(client, token)
+    cli.message_loop(controller)
     assert client.sent == ["hello"]
     assert "Server received: hello" in capsys.readouterr().out
 
 
-def test_message_loop_stops_when_session_expired(monkeypatch, capsys):
+def test_message_loop_stops_when_session_expired(controller, monkeypatch, capsys):
     authentication.register_user("alice", "pw")
-    token = authentication.create_session("alice")
-    authentication.destroy_session(token)
-    client = FakeClient()
+    assert controller.login_password("alice", "pw").ok
+    authentication.destroy_session(controller.client.account.token)
+    client = controller.client
     script(monkeypatch, ["hello"])
-    cli.message_loop(client, token)
+    cli.message_loop(controller)
     assert client.sent == []
-    assert "Session expired" in capsys.readouterr().out
+    assert "Session ended" in capsys.readouterr().out
 
 
-def test_message_loop_reports_connection_error(monkeypatch, capsys):
+def test_message_loop_reports_connection_error(controller, monkeypatch, capsys):
     authentication.register_user("alice", "pw")
-    token = authentication.create_session("alice")
+    assert controller.login_password("alice", "pw").ok
     script(monkeypatch, ["hello"])
-    cli.message_loop(FakeClient(connected=False), token)
+
+    def interrupt(message):
+        controller.disconnect()
+        raise ConnectionError
+
+    monkeypatch.setattr(controller.client, "send_message", interrupt)
+    cli.message_loop(controller)
     assert "[ERROR]" in capsys.readouterr().out
 
 
@@ -192,16 +177,16 @@ def test_message_loop_reports_connection_error(monkeypatch, capsys):
 
 
 def test_run_offline_shows_warning_and_exits(monkeypatch, capsys):
-    monkeypatch.setattr(cli, "SecureClient", lambda: FakeClient(connected=False))
+    monkeypatch.setattr("ui.session.SecureClient", lambda: FakeClient(fail_connect=True))
     script(monkeypatch, ["6"])
     cli.run()
     output = capsys.readouterr().out
-    assert "DEVELOPMENT MODE" in output
+    assert "standalone demos" in output
     assert "Running offline" in output
 
 
 def test_run_handles_unknown_option(monkeypatch, capsys):
-    monkeypatch.setattr(cli, "SecureClient", lambda: FakeClient())
+    monkeypatch.setattr("ui.session.SecureClient", lambda: FakeClient())
     script(monkeypatch, ["99", "6"])
     cli.run()
     assert "Unknown option" in capsys.readouterr().out
@@ -209,7 +194,7 @@ def test_run_handles_unknown_option(monkeypatch, capsys):
 
 def test_run_register_login_chat_flow(monkeypatch, capsys):
     client = FakeClient()
-    monkeypatch.setattr(cli, "SecureClient", lambda: client)
+    monkeypatch.setattr("ui.session.SecureClient", lambda: client)
     script(
         monkeypatch,
         ["1", "alice", "2", "alice", "hi there", "/quit", "6"],
@@ -222,7 +207,7 @@ def test_run_register_login_chat_flow(monkeypatch, capsys):
 
 # Demos ---------------------------------------------------------------------
 
-_NO_INPUT = lambda label: ""  # noqa: E731
+_NO_INPUT = lambda label: ""
 
 
 @pytest.mark.parametrize(
@@ -288,3 +273,20 @@ def test_demo_menu_rejects_unknown_choice(capsys):
     answers = iter(["abc", "7"])
     demos.run_demo_menu(lambda label: next(answers, ""))
     assert "Unknown option" in capsys.readouterr().out
+
+
+def test_cli_reconnect_and_logout(monkeypatch, capsys):
+    client = FakeClient()
+    monkeypatch.setattr("ui.session.SecureClient", lambda: client)
+    script(monkeypatch, ["8", "2", "7", "6"])
+    cli.run()
+    assert "Connect first" in capsys.readouterr().out
+    assert not client.connected
+
+
+def test_demo_extensions(controller):
+    assert "Parallel AES round trip: accepted" in controller.run_demo(0)
+    output = controller.run_demo(5)
+    assert "Encrypted store and load: accepted" in output
+    assert "Rotation changes key: accepted" in output
+    assert "Rotated key expired: REJECTED" in output

@@ -1,50 +1,121 @@
 # Secure Communication Suite
 
-CSE461 — Cryptography and Security
+Ain Shams University • Faculty of Engineering • CSE461 Cryptography and Security • Fall 2026
 
-Ain Shams University — Faculty of Engineering
+This Python teaching project connects a Tkinter or terminal client to a threaded TCP echo service. Its objectives are to establish trust before transmitting credentials, enforce user permissions on the server, detect altered or repeated records and measure the cost of those decisions. Each user receives their own echo. There is no client-to-client delivery.
 
-Fall 2026
+## How it fits together
 
-## Project Overview
+Both interfaces use ui/session.py and network/client.py. The client checks a trusted SHA-256 public-key fingerprint, transports fresh directional keys with RSA-2048 OAEP and checks transcript confirmations. The encrypted welcome establishes guest access. AES-256-GCM protects the JSON payload. Separate HMAC-SHA256 keys authenticate the envelope including counters. The server checks a connection-specific session before every echo. Password verification uses salted PBKDF2-HMAC-SHA256. Enrolled users can sign a fresh challenge with RSA-PSS.
 
-A modular Python application demonstrating cryptographic techniques and security mechanisms for protecting data in transit and at rest.
+| Member | Responsibility | Main paths |
+|---|---|---|
+| 1 | Integration lead, networking, PR review and protocol | main.py, network/ |
+| 2 | AES, files, concurrency and presentation coordination | modules/aes_module.py, benchmarks/bench_aes.py |
+| 3 | RSA encryption, signatures, hybrid scheme and literature | modules/rsa_module.py |
+| 4 | Hashes, HMAC, performance evidence and analysis | modules/hashing_module.py, benchmarks/results/ |
+| 5 | Key lifecycle, storage and report editing | modules/key_management.py |
+| 6 | Requirements, accounts, GUI and CLI | modules/authentication.py, ui/ |
 
-## Features
+## First run on Windows
 
-- AES-256-GCM symmetric encryption
-- RSA-2048 asymmetric encryption and digital signatures
-- SHA-256 hashing and HMAC-SHA256
-- Secure key management
-- Password-based and RSA challenge-response authentication
-- TCP client/server communication
-- Replay attack protection
-- Command-line interface
+The verified environment used Windows and CPython 3.11.9. Use Python 3.11 with Tcl/Tk, pip, a desktop session for GUI tests and separate PowerShell windows. Start each in the extracted folder containing main.py. Use a short local path. Only create a virtual environment on a fresh installation.
 
-## Project Structure
+```powershell
+py -3.11 -m venv .venv
+$py = '.\.venv\Scripts\python.exe'
+& $py -m pip install -r requirements.txt
+& $py -m pip install -r benchmarks/requirements.txt
+& $py -m pip check
+& $py main.py --help
+```
 
-`main` is protected: nobody pushes to it directly. Every change goes through a pull request.
+The first manifest includes PyCryptodome, pytest, pytest-cov and Ruff. The second supplies plotting tools. Repeat the $py assignment in each terminal.
+The default client is the Tkinter GUI. Use `--cli` for the terminal client. If Tkinter cannot be imported, the launcher falls back to the CLI.
 
-1. Create a branch from the latest `main`, e.g. `git switch -c block-cipher`.
-2. Commit your work, then push it: `git push -u origin block-cipher`.
-3. Open a pull request into `main` and fill in the template.
-4. To merge, a PR needs both of the following (no review approval is required):
-   - **CI must pass.** The `tests` check installs `requirements.txt`, runs a lint, and runs `pytest`.
-   - **Up to date with `main`.** If `main` has moved on, click **Update branch**, or merge `main` into your branch and fix any conflicts.
-5. PRs are merged with **squash merge**. Reviews are still welcome; they just don't block merging.
-6. Merged branches are kept, not deleted. A squash merge leaves the branch with history that `main` doesn't share, so before reusing a merged branch, merge the latest `main` into it (`git switch <branch>`, `git pull`, `git merge origin/main`). Starting a fresh branch from `main` is usually simpler.
+## Identity and startup
 
-Other rules:
+- Existing installation: `& $py -m network.server_identity`, option **2** only. Enter the keystore password
+  in the terminal. Copy only the public fingerprint through an independently trusted channel.
+  Stop on a failure. Check the directory, expiry and password. Never replace an identity to work around a failure.
+- First installation on a **new empty test machine only**: choose a new empty private directory for
+  SCS_KEYSTORE_DIR. In the server terminal set `$env:SCS_KEYSTORE_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())`.
+  Run `& $py -m network.server_identity`, option **1**, enter a unique test keystore password twice.
+  Then verify with option 2 in the same terminal. This creates a separate temporary test identity.
+  Never use that procedure on the existing server. In normal operation the default is data/keys under
+  the working directory. Keep the same directory across restarts.
+- Server terminal: `& $py -m network.server`. Enter the password privately. Compare the displayed pin.
+  Default 127.0.0.1 port 5000. Keep this process running. Stop with Ctrl+C.
+- Other terminals: define $py as above. Launch `& $py main.py 127.0.0.1 5000` or
+  `& $py main.py 127.0.0.1 5000 --cli`. Provide the verified pin via the GUI or CLI.
+  Alternatively set `$env:SCS_SERVER_FINGERPRINT = Read-Host 'Independently verified public fingerprint'`.
+  The CLI uses the environment value when set. Recheck it if the server changes. Never paste a private key.
+- Use [the test plan](docs/phase-c/acceptance.md) for live checks. Automated checks never require this running server.
 
-- Module interfaces freeze on 7 Dec.
-- Put tests in `tests/test_<module>.py`.
-- Meeting minutes go in [docs/meetings/](docs/meetings/).
 
-### Running the tests locally
+## Use the service
+
+1. In the GUI use Trusted fingerprint and Reconnect. Confirm Server verified and Not signed in. In the CLI use 7 to reconnect if needed.
+2. Register a disposable username and confirm a password (CLI 1). Registration leaves you signed out. Use password login (2), send a short message and compare the echo. Log out with the GUI control or /quit in chat.
+3. While signed out, enroll an RSA key (3) using the account password. Use RSA login (4) in the same client process. Sign out again. Disconnect (8) or exit (6).
+4. Use standalone demos (5) even when disconnected. Try a text and scratch-file AES round trip, independent parallel records, RSA, hashing, tamper detection and temporary key storage. Keep real files and keys outside demonstrations.
+
+## Regression and measurements
+
+```powershell
+$py = '.\.venv\Scripts\python.exe'
+& $py -m ruff check .
+& $py -m pytest -q -W error::pytest.PytestUnraisableExceptionWarning
+& $py -m pytest --cov=modules --cov=network --cov=ui --cov-report=term-missing --cov-report=html -W error::pytest.PytestUnraisableExceptionWarning
+& $py -m coverage json -o "$env:TEMP\scs-phase-c-coverage.json"
+& $py -m scripts.check_evidence
+```
+
+Open htmlcov/index.html locally. tests/ includes isolated real socket and UI checks. scripts/ contains evidence validation, cleanup checks and the tamper demonstration.
+
+### Headless Linux verification
+
+The GitHub Actions `CI` workflow runs the `tests` job on Ubuntu with Python 3.12. A Tk window needs a display even when the test immediately hides it. On Ubuntu with the project dependencies installed and a Tk-enabled Python interpreter, run the full suite under a virtual display.
 
 ```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-pytest
+sudo apt-get update
+sudo apt-get install -y xvfb xauth python3-tk
+xvfb-run -a python -m pytest -v -rs --cov=. --cov-report=term-missing
 ```
+
+CI also checks the pytest XML report and fails on any skipped test. The CI coverage scope (`.`) includes tests and tools. The Windows statement coverage figure below covers only `modules`, `network` and `ui`.
+
+The keystore accepts only a JSON object with unique fields. A deeply nested array can exceed the decoder's recursion limit or decode into a list. Both cases raise `ValueError` with `Key file is corrupt` before any key material is returned.
+
+## Performance and figures
+
+Run separately from tests on an idle machine. These commands replace only generated Phase C results.
+Preserve the original evidence first when comparing machines.
+
+```powershell
+& $py -m benchmarks.phase_c
+& $py -m benchmarks.plot_phase_c "$env:TEMP\scs-phase-c-coverage.json"
+```
+
+To rebuild the PNGs from the checked measurements without changing coverage data, use
+`& $py -m benchmarks.plot_phase_c`. All paths are under benchmarks/results/phase-c.
+The older CSV files one directory above belong to the earlier team measurements, including simulated
+message costs. Do not mix the two runs.
+## Troubleshooting and scope
+
+- Connection refused or port busy? Check the single server process, address and port. After idle closure reconnect and log in again.
+- Verification failed? Compare the operator's pin independently. Check the selected key directory, password and expiry. Stop on mismatch. Never bypass the check.
+- Sign-in denied? Five failed password attempts can lock an account for five minutes. Accounts vanish on restart. A new client process needs fresh enrollment.
+- Tk import or window failure? Install Tcl/Tk with Python and use an interactive desktop. For missing imports check the selected interpreter and both manifests.
+
+Academic demonstration only. Static RSA has no forward secrecy. Manual trust distribution, volatile accounts, username availability disclosure, a shared account lock and finite worker capacity limit deployment. Use a reviewed standard protocol for real services.
+
+## Evidence guide
+
+Start with [current architecture and sequences](docs/delivery/flows.md), [requirements](docs/requirements.md), [interfaces](docs/interfaces.md) and [packet format](docs/network_protocol.md). See [Phase B history](docs/phase-b.md), [Phase C evidence](docs/phase-c/README.md), [security review](docs/phase-c/security.md), [measurement analysis](docs/phase-c/performance.md) and [manual checklist](docs/phase-c/acceptance.md). Earlier milestone counts and plaintext screenshots describe development only.
+
+## Final verification • 16 December 2026
+
+Implementation and verification are complete. On Windows with CPython 3.11.9, Ruff passed and all 436 automated tests passed. The coverage run exercised 1,983 of 2,151 statements (92.19%). Independent verification also reported 23 passing integration tests.
+
+The project owner completed manual GUI and CLI verification, including registration, password and RSA login, encrypted messaging, concurrent clients and cryptographic demonstrations. Wireshark was intentionally skipped as an optional activity. The dated Phase B and C records retain their original results and checklist states.

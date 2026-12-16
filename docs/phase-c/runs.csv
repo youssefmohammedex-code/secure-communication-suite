@@ -1,0 +1,11 @@
+gate,passed,failed,seconds,notes
+baseline,430,0,105.24,Strict unraisable warning
+targeted,168,0,19.58,Phase C and secure client/server handshake keys authentication
+regression,436,0,88.21,Strict unraisable warning
+coverage,436,0,96.28,1983 of 2151 statements
+repeat_1,189,0,60.09,Strict unraisable thread and resource warnings
+repeat_2,189,0,63.41,Strict unraisable thread and resource warnings
+repeat_3,189,0,66.61,Strict unraisable thread and resource warnings
+resource_check,83,0,29.87,Zero new threads sockets or retained auth state
+wire_check,8,0,3.78,Controlled socket observations and negative cases
+focused_recheck,5,0,0.82,Phase C tests after formatting

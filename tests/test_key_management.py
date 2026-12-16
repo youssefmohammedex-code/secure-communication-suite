@@ -164,13 +164,195 @@ def test_is_key_expired_true_for_unknown_key():
     assert key_management.is_key_expired("absent") is True
 
 
-def test_expired_key_is_rejected(temp_keystore):
-    key_management.save_key("session", key_management.generate_session_key(), "pw")
-    path = temp_keystore / "session.json"
-    record = json.loads(path.read_text())
-    # Backdate creation beyond the lifetime.
-    record["created_at"] = time.time() - record["lifetime"] - 1
-    path.write_text(json.dumps(record))
+def test_expired_key_is_rejected(monkeypatch):
+    created = time.time()
+
+    monkeypatch.setattr(
+        key_management.time,
+        "time",
+        lambda: created,
+    )
+
+    key_management.save_key(
+        "session",
+        key_management.generate_session_key(),
+        "pw",
+    )
+
+    future = (
+        created
+        + key_management._KEY_LIFETIME_SECONDS
+        + 1
+    )
+
+    monkeypatch.setattr(
+        key_management.time,
+        "time",
+        lambda: future,
+    )
+
     assert key_management.is_key_expired("session") is True
+
     with pytest.raises(ValueError, match="expired"):
         key_management.load_key("session", "pw")
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("created_at", 1700000000),
+        ("lifetime", 999999999),
+        ("name", "another_key"),
+        ("lifetime", "invalid"),
+        ("created_at", float("nan")),
+        ("created_at", True),
+    ],
+)
+def test_metadata_tampering_rejected(
+    temp_keystore,
+    field,
+    value,
+):
+    key_management.save_key(
+        "session",
+        key_management.generate_session_key(),
+        "pw",
+    )
+
+    path = temp_keystore / "session.json"
+    record = json.loads(path.read_text())
+
+    record[field] = value
+    path.write_text(json.dumps(record))
+
+    with pytest.raises(ValueError):
+        key_management.load_key("session", "pw")
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["salt", "nonce", "ciphertext", "tag", "lifetime"],
+)
+def test_missing_record_fields_rejected(
+    temp_keystore,
+    field,
+):
+    key_management.save_key(
+        "session",
+        key_management.generate_session_key(),
+        "pw",
+    )
+
+    path = temp_keystore / "session.json"
+    record = json.loads(path.read_text())
+
+    del record[field]
+    path.write_text(json.dumps(record))
+
+    with pytest.raises(ValueError):
+        key_management.load_key("session", "pw")
+
+
+def test_renamed_record_rejected(temp_keystore):
+    key_management.save_key(
+        "original",
+        key_management.generate_session_key(),
+        "pw",
+    )
+
+    original = temp_keystore / "original.json"
+    record = json.loads(original.read_text())
+
+    record["name"] = "copied"
+
+    copied = temp_keystore / "copied.json"
+    copied.write_text(json.dumps(record))
+
+    with pytest.raises(ValueError):
+        key_management.load_key("copied", "pw")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "../escape",
+        "sub/file",
+        "sub\\file",
+        "CON",
+        "NUL",
+        "COM1",
+        "LPT1",
+        "key:stream",
+        "key*name",
+    ],
+)
+def test_unsafe_key_names_rejected(name):
+    with pytest.raises(ValueError):
+        key_management._key_path(name)
+
+
+def test_unicode_fingerprint_rejected(public_key):
+    assert key_management.verify_fingerprint(
+        public_key,
+        "غير صالح",
+    ) is False
+
+
+def test_rsa_private_key_storage():
+    private, public = rsa_module.generate_key_pair()
+
+    key_management.save_key("rsa", private, "pw")
+
+    restored = key_management.load_key("rsa", "pw")
+
+    assert restored == private
+
+    message = b"RSA storage test"
+
+    encrypted = rsa_module.encrypt(message, public)
+
+    assert rsa_module.decrypt(
+        encrypted,
+        restored,
+    ) == message
+
+
+def test_symmetric_rotation_rejects_rsa():
+    private, _ = rsa_module.generate_key_pair()
+
+    key_management.save_key("rsa", private, "pw")
+
+    with pytest.raises(ValueError):
+        key_management.rotate_key("rsa", "pw")
+
+    assert key_management.load_key("rsa", "pw") == private
+
+
+def test_delete_key():
+    key_management.save_key(
+        "session",
+        key_management.generate_session_key(),
+        "pw",
+    )
+
+    key_management.delete_key("session", "pw")
+
+    with pytest.raises(FileNotFoundError):
+        key_management.load_key("session", "pw")
+
+
+def test_wrong_password_cannot_delete_key():
+    original = key_management.generate_session_key()
+
+    key_management.save_key(
+        "session",
+        original,
+        "pw",
+    )
+
+    with pytest.raises(ValueError):
+        key_management.delete_key("session", "wrong")
+
+    assert (
+        key_management.load_key("session", "pw")
+        == original
+    )

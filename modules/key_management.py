@@ -28,13 +28,17 @@ the same key always produces the same fingerprint regardless of PEM formatting
 Keys carry a creation time and a lifetime; is_key_expired and load_key reject a
 key past its lifetime so expired material is not used (docs/interfaces.md).
 """
-
 import base64
 import json
+import math
 import os
+import re
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from hmac import compare_digest
 from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from Crypto.Hash import SHA256
 from Crypto.Protocol.KDF import PBKDF2
@@ -48,7 +52,21 @@ _STORAGE_SALT_BYTES = 16
 _PBKDF2_ROUNDS = 200_000
 _STORAGE_KEY_BYTES = 32
 _KEY_LIFETIME_SECONDS = 30 * 24 * 60 * 60  # 30 days
-_KEYSTORE_FORMAT = 1
+_KEYSTORE_FORMAT = 2
+
+
+_demo_directory = ContextVar("demo_directory", default=None)
+
+
+@contextmanager
+def temporary_keystore():
+    """Isolate a demo without changing the server or other threads' paths."""
+    with TemporaryDirectory() as directory:
+        previous = _demo_directory.set(directory)
+        try:
+            yield
+        finally:
+            _demo_directory.reset(previous)
 
 
 def _keystore_dir() -> Path:
@@ -58,18 +76,26 @@ def _keystore_dir() -> Path:
     SCS_KEYSTORE_DIR environment variable (used by tests). ``data/`` is in
     .gitignore, so stored keys are never committed.
     """
-    override = os.environ.get("SCS_KEYSTORE_DIR")
+    override = _demo_directory.get() or os.environ.get("SCS_KEYSTORE_DIR")
     base = Path(override) if override else Path("data") / "keys"
     base.mkdir(parents=True, exist_ok=True)
     return base
 
 
 def _key_path(name: str) -> Path:
-    if not isinstance(name, str) or not name:
-        raise ValueError("Key name must be a non-empty string")
-    # Keep the name a single path component so it cannot escape the keystore.
-    if any(sep in name for sep in ("/", "\\", "..")) or os.path.isabs(name):
-        raise ValueError("Key name must not contain path separators")
+    """Validate a portable and safe key filename."""
+    if not isinstance(name, str) or not re.fullmatch(
+        r"[A-Za-z0-9_-]{1,100}", name
+    ):
+        raise ValueError("Invalid key name")
+
+    reserved = {"CON", "PRN", "AUX", "NUL"}
+    reserved.update(f"COM{i}" for i in range(1, 10))
+    reserved.update(f"LPT{i}" for i in range(1, 10))
+
+    if name.upper() in reserved:
+        raise ValueError("Reserved key name")
+
     return _keystore_dir() / f"{name}.json"
 
 
@@ -78,7 +104,10 @@ def _b64e(data: bytes) -> str:
 
 
 def _b64d(text: str) -> bytes:
-    return base64.b64decode(text)
+    if not isinstance(text, str):
+        raise ValueError("Invalid Base64 field")
+
+    return base64.b64decode(text, validate=True)
 
 
 def generate_session_key() -> bytes:
@@ -108,24 +137,34 @@ def _derive_storage_key(password: str, salt: bytes) -> bytes:
         hmac_hash_module=SHA256,
     )
 
+def _metadata_bytes(record: dict) -> bytes:
+    metadata = {
+        "format": record["format"],
+        "name": record["name"],
+        "created_at": record["created_at"],
+        "lifetime": record["lifetime"],
+    }
+
+    return json.dumps(
+        metadata,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
 
 def save_key(name, key, password) -> None:
-    """Encrypt key material under a password and store it on disk.
-
-    The storage key is derived from the password with PBKDF2-SHA256 over a
-    fresh salt, and the key material is sealed with AES-256-GCM. A creation
-    time is recorded for expiry. The plaintext key is never written to disk.
-    """
+    """Store encrypted key material and authenticated metadata."""
     if not isinstance(key, (bytes, bytearray)):
         raise TypeError("key must be bytes")
+
     key = bytes(key)
+
     if not key:
         raise ValueError("key must not be empty")
 
     path = _key_path(name)
     salt = get_random_bytes(_STORAGE_SALT_BYTES)
     storage_key = _derive_storage_key(password, salt)
-    sealed = aes_module.encrypt(key, storage_key)
 
     record = {
         "format": _KEYSTORE_FORMAT,
@@ -133,73 +172,192 @@ def save_key(name, key, password) -> None:
         "created_at": time.time(),
         "lifetime": _KEY_LIFETIME_SECONDS,
         "salt": _b64e(salt),
+    }
+
+    payload = {
+        "metadata": _b64e(_metadata_bytes(record)),
+        "key": _b64e(key),
+    }
+
+    plaintext = json.dumps(
+        payload,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+    sealed = aes_module.encrypt(plaintext, storage_key)
+
+    record.update({
         "nonce": _b64e(sealed["nonce"]),
         "ciphertext": _b64e(sealed["ciphertext"]),
         "tag": _b64e(sealed["tag"]),
-    }
+    })
 
-    # Write atomically so a crash cannot leave a half-written key file.
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(record), encoding="utf-8")
-    os.replace(tmp, path)
+    tmp_path = None
+
+    try:
+        with NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{name}-",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp:
+            tmp_path = Path(tmp.name)
+            json.dump(record, tmp)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+
+        os.replace(tmp_path, path)
+
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+def _unique_fields(pairs):
+    record = dict(pairs)
+    if len(record) != len(pairs):
+        raise ValueError("Duplicate key record field")
+    return record
 
 
 def _read_record(name) -> dict:
     path = _key_path(name)
+
     if not path.exists():
-        raise FileNotFoundError(f"No stored key named {name!r}")
+        raise FileNotFoundError(
+            f"No stored key named {name!r}"
+        )
+
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, OSError) as exc:
+        record = json.loads(
+            path.read_text(encoding="utf-8"), object_pairs_hook=_unique_fields
+        )
+    except (ValueError, OSError, RecursionError) as exc:
         raise ValueError("Key file is corrupt") from exc
-    if not isinstance(record, dict) or record.get("format") != _KEYSTORE_FORMAT:
+
+    required = {
+        "format",
+        "name",
+        "created_at",
+        "lifetime",
+        "salt",
+        "nonce",
+        "ciphertext",
+        "tag",
+    }
+
+    # Deep arrays may decode successfully or hit the JSON decoder's recursion limit.
+    if not isinstance(record, dict):
+        raise ValueError("Key file is corrupt")
+
+    if set(record) != required:
+        raise ValueError("Invalid key record fields")
+
+    if (
+        type(record["format"]) is not int
+        or record["format"] != _KEYSTORE_FORMAT
+    ):
         raise ValueError("Unrecognized key file format")
+
+    if record["name"] != name:
+        raise ValueError("Stored key name mismatch")
+
+    created = record["created_at"]
+    lifetime = record["lifetime"]
+
+    if (
+        type(created) not in (int, float)
+        or not 0 <= created <= 253402300799
+        or not math.isfinite(created)
+    ):
+        raise ValueError("Invalid creation time")
+
+    if (
+        type(lifetime) is not int
+        or lifetime != _KEY_LIFETIME_SECONDS
+    ):
+        raise ValueError("Invalid key lifetime")
+
     return record
 
 
 def _record_is_expired(record: dict) -> bool:
-    created = record.get("created_at")
-    lifetime = record.get("lifetime", _KEY_LIFETIME_SECONDS)
-    if not isinstance(created, (int, float)):
-        return True
-    return time.time() >= created + lifetime
-
+    return (
+        time.time()
+        >= record["created_at"] + record["lifetime"]
+    )
 
 def load_key(name, password) -> bytes:
-    """Return the stored key after verifying the password and expiry.
-
-    Raises ValueError if the password is wrong or the file was tampered with
-    (AES-GCM verification fails) and if the key has expired.
-    """
+    """Authenticate the record before returning key material."""
     record = _read_record(name)
+
+    try:
+        salt = _b64d(record["salt"])
+
+        if len(salt) != _STORAGE_SALT_BYTES:
+            raise ValueError("Invalid salt length")
+
+        storage_key = _derive_storage_key(password, salt)
+
+        sealed = {
+            "nonce": _b64d(record["nonce"]),
+            "ciphertext": _b64d(record["ciphertext"]),
+            "tag": _b64d(record["tag"]),
+        }
+
+        plaintext = aes_module.decrypt(
+            sealed,
+            storage_key,
+        )
+
+        payload = json.loads(plaintext.decode("utf-8"))
+
+        if (
+            not isinstance(payload, dict)
+            or set(payload) != {"metadata", "key"}
+        ):
+            raise ValueError("Invalid encrypted payload")
+
+        authenticated_metadata = _b64d(
+            payload["metadata"]
+        )
+
+        if not compare_digest(
+            authenticated_metadata,
+            _metadata_bytes(record),
+        ):
+            raise ValueError("Key metadata was modified")
+
+        key = _b64d(payload["key"])
+
+        if not key:
+            raise ValueError("Empty stored key")
+
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ValueError(
+            "Wrong password or corrupted key file"
+        ) from exc
+
     if _record_is_expired(record):
         raise ValueError(f"Key {name!r} has expired")
 
-    salt = _b64d(record["salt"])
-    storage_key = _derive_storage_key(password, salt)
-    sealed = {
-        "nonce": _b64d(record["nonce"]),
-        "ciphertext": _b64d(record["ciphertext"]),
-        "tag": _b64d(record["tag"]),
-    }
-    try:
-        return aes_module.decrypt(sealed, storage_key)
-    except (ValueError, KeyError) as exc:
-        # Wrong password or tampered file both surface as a GCM failure.
-        raise ValueError("Wrong password or corrupted key file") from exc
-
+    return key
 
 def rotate_key(name, password) -> bytes:
-    """Replace a stored key with fresh random material and return it.
+    """Rotate a stored 256-bit symmetric key."""
+    current_key = load_key(name, password)
 
-    The current password is required to confirm ownership; a wrong password
-    (or expired key) raises before anything is replaced. Returns the new key.
-    """
-    load_key(name, password)  # Authorize: fails on wrong password or expiry.
+    if len(current_key) != _SESSION_KEY_BYTES:
+        raise ValueError(
+            "Only 256-bit symmetric keys can be rotated "
+            "using this function"
+        )
+
     new_key = generate_session_key()
     save_key(name, new_key, password)
-    return new_key
 
+    return new_key
 
 def is_key_expired(name) -> bool:
     """Return whether a stored key is past its lifetime.
@@ -234,21 +392,28 @@ def get_fingerprint(public_key: bytes) -> str:
     return ":".join(digest[i : i + 2] for i in range(0, len(digest), 2))
 
 
-def verify_fingerprint(public_key: bytes, expected: str) -> bool:
-    """Return whether a public key matches an expected fingerprint.
-
-    The comparison is constant time and case-insensitive, and accepts an
-    expected value with or without colon separators. Any invalid key or
-    non-string expected value returns False.
-    """
+def verify_fingerprint(
+    public_key: bytes,
+    expected: str,
+) -> bool:
+    """Verify a trusted SHA-256 public key fingerprint."""
     if not isinstance(expected, str):
         return False
+
+    normalized = expected.replace(":", "").strip().lower()
+
+    if not re.fullmatch(r"[0-9a-f]{64}", normalized):
+        return False
+
     try:
         actual = get_fingerprint(public_key)
+        actual = actual.replace(":", "").lower()
     except (ValueError, TypeError):
         return False
 
-    def normalize(value: str) -> str:
-        return value.replace(":", "").strip().lower()
+    return compare_digest(actual, normalized)
 
-    return compare_digest(normalize(actual), normalize(expected))
+def delete_key(name, password) -> None:
+    """Authenticate and remove a stored key."""
+    load_key(name, password)
+    _key_path(name).unlink()
