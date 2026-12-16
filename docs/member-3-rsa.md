@@ -18,7 +18,7 @@ SHA-256 produces a 256-bit digest. A digest can detect file changes when the exp
 
 ### TLS as a design model
 
-TLS 1.3 separates the handshake, which establishes keys and authenticates peers as required, from the record layer, which protects application data with authenticated encryption. The suite follows that separation and plans to verify the server’s public key against a trusted fingerprint before sending session key material. TLS 1.3 removed static RSA key transport and can use ephemeral Diffie–Hellman for forward secrecy. With the suite’s planned static RSA transport, later disclosure of the server’s private key could expose session keys from recorded handshakes. RSA-PSS signatures may still be used for authentication in TLS 1.3. [RFC 8446, ``1.2, 4.4 and 5](https://www.rfc-editor.org/rfc/rfc8446).
+TLS 1.3 separates the handshake, which establishes keys and authenticates peers as required, from the record layer, which protects application data with authenticated encryption. The suite follows that separation and verifies the server’s public key against a trusted fingerprint before sending session key material (`network/handshake.py`). TLS 1.3 removed static RSA key transport and can use ephemeral Diffie–Hellman for forward secrecy. With the suite’s static RSA transport, later disclosure of the server’s private key could expose session keys from recorded handshakes. RSA-PSS signatures may still be used for authentication in TLS 1.3. [RFC 8446, ``1.2, 4.4 and 5](https://www.rfc-editor.org/rfc/rfc8446).
 
 ## RSA methodology
 
@@ -30,10 +30,14 @@ The RSA module uses PyCryptodome and returns a tuple containing the private and 
 
 ## Test results
 
-The repository suite recorded 89 passes and five skips. Thirteen RSA tests passed in the checkout, covering PEM export, OAEP round trips and input limits, wrong keys, invalid ciphertext and PSS verification. Five additional hybrid tests require Member 2’s AES-GCM module. All 18 RSA tests passed when a temporary PyCryptodome AES-GCM implementation supplied the agreed AES interface in memory. Integration with Member 2’s implementation remains pending.
+All 18 RSA tests pass against Member 2’s AES-GCM module, which is now merged, so none are skipped. They cover PEM export, OAEP round trips and input limits, wrong keys, invalid ciphertext, PSS verification, and hybrid encryption with its tamper checks. Line coverage of `modules/rsa_module.py` is 98%. The full suite of 442 tests passes (see `docs/test_plan.md`).
+
+In the integrated system, the handshake uses RSA-OAEP to send session key material to the server after checking its fingerprint, and the optional account login uses RSA-PSS challenge-response. Benchmarks are in `benchmarks/README.md`: OAEP encryption and PSS verification take about 0.3 ms, while decryption and signing take about 14 ms, most of it parsing the private key from PEM.
+
+Earlier milestone: the first run recorded 89 passes and five skips, because the five hybrid tests waited for the AES module. All 18 passed then with a temporary AES-GCM stand-in.
 
 ## Phase 2 presentation notes
 
 **Public-key module.** “The public-key module solves two problems. OAEP lets the sender protect session key material using the recipient’s trusted public key, even when the sender and recipient share no secret yet. PSS lets a verifier check that the holder of the corresponding private key signed a message or a fresh challenge. AES-GCM protects the bulk payload because RSA-OAEP can encrypt only 190 bytes at a time with our parameters.”
 
-**Demo.** Run `python -m pytest -v tests/test_rsa.py` from the repository root. Show the OAEP round trip, then show the rejection of ciphertext decrypted with the wrong private key and the rejection of a PSS signature after the message changes. When Member 2’s AES module is available, show the hybrid test encrypting 4,096 bytes and rejecting a modified tag. The tests generate ephemeral keys in memory and display test outcomes without printing private key material.
+**Demo.** Run `python -m pytest -v tests/test_rsa.py` from the repository root. Show the OAEP round trip, then show the rejection of ciphertext decrypted with the wrong private key and the rejection of a PSS signature after the message changes. Then show the hybrid test encrypting 4,096 bytes with Member 2’s AES module and rejecting a modified tag. The tests generate ephemeral keys in memory and display test outcomes without printing private key material.
