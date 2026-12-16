@@ -172,7 +172,7 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 | NFR-S3 | Random values (salts, challenges, keys, nonces) come from a cryptographically secure source |
 | NFR-S4 | Secret and MAC comparisons are constant time |
 | NFR-S5 | Invalid cryptographic input is rejected, not silently accepted |
-| NFR-S6 | The server does not reveal whether a username exists, and login failure messages are uniform |
+| NFR-S6 | Login does not reveal whether a username exists, and login failure messages are uniform. Registration does report a taken username, as FR-A1 requires; this is an accepted limitation (security review finding C-06) |
 | NFR-S7 | Login must be performed only over the protected channel |
 | NFR-S8 | Brute-force guessing is limited by account lockout |
 

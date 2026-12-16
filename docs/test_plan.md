@@ -144,8 +144,8 @@ Automated tests can't confirm these. They are tracked in [traceability.csv](phas
 
 - **Manual acceptance.** The 32 steps in [acceptance.md](phase-c/acceptance.md) each need someone to run the real app and save a screenshot. None are done yet.
 - **Responsiveness.** Someone needs to confirm by hand that chat feels instant.
-- **Known limitations to state in the report:**
-  - Registration reveals whether a username is already taken. Login errors don't.
+- **Known limitations to state in the report** (both accepted, see [security.md](phase-c/security.md)):
+  - Registration reveals whether a username is already taken, as FR-A1 requires. Login errors don't (finding C-06; NFR-S6 was reconciled with FR-A1 on 16 December 2026).
   - Deleting a key removes the file, but can't guarantee the disk is physically erased.
 
 ## 8. Rules for tests
