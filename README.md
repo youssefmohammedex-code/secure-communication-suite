@@ -67,11 +67,14 @@ $py = '.\.venv\Scripts\python.exe'
 & $py -m ruff check .
 & $py -m pytest -q -W error::pytest.PytestUnraisableExceptionWarning
 & $py -m pytest --cov=modules --cov=network --cov=ui --cov-report=term-missing --cov-report=html -W error::pytest.PytestUnraisableExceptionWarning
+& $py -m coverage report --include="modules/*,network/*,ui/*" --fail-under=80
 & $py -m coverage json -o "$env:TEMP\scs-phase-c-coverage.json"
 & $py -m scripts.check_evidence
+& $py -m scripts.tamper_demo
+& $py -m scripts.md5_vs_sha256_demo
 ```
 
-Open htmlcov/index.html locally. tests/ includes isolated real socket and UI checks. scripts/ contains evidence validation, cleanup checks and the tamper demonstration.
+Open htmlcov/index.html locally. tests/ includes isolated real socket and UI checks. scripts/ contains evidence validation, cleanup checks, the tamper demonstration and the MD5 collision demonstration. CI fails if application code coverage drops below 80%. See the [test plan](docs/test_plan.md).
 
 ### Headless Linux verification
 
