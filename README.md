@@ -73,6 +73,20 @@ $py = '.\.venv\Scripts\python.exe'
 
 Open htmlcov/index.html locally. tests/ includes isolated real socket and UI checks. scripts/ contains evidence validation, cleanup checks and the tamper demonstration.
 
+### Headless Linux verification
+
+The GitHub Actions `CI` workflow runs the `tests` job on Ubuntu with Python 3.12. A Tk window needs a display even when the test immediately hides it. On Ubuntu with the project dependencies installed and a Tk-enabled Python interpreter, run the full suite under a virtual display.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y xvfb xauth python3-tk
+xvfb-run -a python -m pytest -v -rs --cov=. --cov-report=term-missing
+```
+
+CI also checks the pytest XML report and fails on any skipped test. The CI coverage scope (`.`) includes tests and tools. The Windows statement coverage figure below covers only `modules`, `network` and `ui`.
+
+The keystore accepts only a JSON object with unique fields. A deeply nested array can exceed the decoder's recursion limit or decode into a list. Both cases raise `ValueError` with `Key file is corrupt` before any key material is returned.
+
 ## Performance and figures
 
 Run separately from tests on an idle machine. These commands replace only generated Phase C results.

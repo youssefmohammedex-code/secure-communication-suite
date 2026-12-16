@@ -48,7 +48,8 @@ def test_ambiguous_keystore_rejected(tmp_path, monkeypatch):
     keys.save_key("test", keys.generate_session_key(), password)
     record = tmp_path / "test.json"
     original = record.read_text()
-    for invalid in ['{"name":"other",' + original[1:], "[" * 1500 + "]" * 1500]:
+    # A shallow array always reaches the record type check, even on Python 3.11.
+    for invalid in ['{"name":"other",' + original[1:], "[]", "[" * 1500 + "]" * 1500]:
         record.write_text(invalid)
         with pytest.raises(ValueError, match="corrupt"):
             keys.load_key("test", password)

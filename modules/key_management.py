@@ -247,8 +247,9 @@ def _read_record(name) -> dict:
         "tag",
     }
 
+    # Deep arrays may decode successfully or hit the JSON decoder's recursion limit.
     if not isinstance(record, dict):
-        raise ValueError("Invalid key record")
+        raise ValueError("Key file is corrupt")
 
     if set(record) != required:
         raise ValueError("Invalid key record fields")
