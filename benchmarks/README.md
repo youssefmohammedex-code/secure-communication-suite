@@ -82,6 +82,21 @@ What the results show (same machine):
 - Sending one 1 KB chat message the way `docs/network_protocol.md` plans it costs about 100 µs, and receiving one also costs about 100 µs. That's roughly 10,000 messages a second, far more than chat needs. AES takes about half of it, the HMAC a quarter, and encoding the rest. The secure channel isn't written yet, so this figure is built from the agreed parts and should be re-measured after integration.
 - `EncryptionWorker` adds about 16% per message (62 µs against 53 µs) for passing work through a queue to another thread. Python runs one thread at a time for this kind of work, so the worker doesn't make encryption faster. Its use is keeping the interface responsive while encryption runs in the background.
 
-## Planned
+## Results (integrated secure channel)
 
-After integration, time the real secure channel end to end and compare it with the estimate above.
+```
+python -m benchmarks.bench_channel          # writes results/channel.csv (a few seconds)
+```
+
+This times one 1 KB text message through the real `SecureChannel`: `encrypt_message` on the sender, then `decrypt_message` on the receiver, with counters, replay checks, Base64, canonical JSON, AES-256-GCM and HMAC-SHA256. No socket is used, so network time is excluded. It then times the AES and HMAC calls on their own.
+
+| File | Contents |
+|---|---|
+| `results/channel.csv` | The round trip and its four cryptographic parts, in the same format as `hashing.csv` |
+
+What the results show (same machine, 16 December 2026):
+
+- A send plus receive takes about 205 µs, so one core can protect roughly 5,000 messages a second in each direction.
+- AES-GCM encryption and decryption take 53% of that, and HMAC generation and verification 24%. Together they are about three quarters of the cost. The rest is encoding, counters and packet checks.
+- RSA takes no time per message. It is used only in the handshake and the optional RSA login. `tests/test_secure_channel.py::test_messages_use_no_rsa` fails if any RSA function is called while messages are exchanged.
+- The pre-integration estimate above (about 100 µs each way, AES half and HMAC a quarter) matches the integrated channel. This answers NFR-P3.
