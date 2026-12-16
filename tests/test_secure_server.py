@@ -2,13 +2,14 @@
 """Integration and security tests for the encrypted TCP server."""
 
 import json
+import secrets
 import socket
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 
 import pytest
 
-from modules import key_management, rsa_module
+from modules import authentication, key_management, rsa_module
 from network import handshake
 from network.handshake import HandshakeError, client_handshake
 from network.protocol import receive_packet, send_packet
@@ -32,7 +33,8 @@ def identity():
 
 @pytest.fixture(autouse=True)
 def short_handshake_timeout(monkeypatch):
-    """Bound handshake waiting time during tests."""
+    """Isolate the account store and bound handshake waiting time."""
+    monkeypatch.setattr(authentication, "_store", authentication._Store())
 
     monkeypatch.setattr(
         handshake,
@@ -126,6 +128,10 @@ def open_secure_channel(client_socket, identity):
         "message": "Secure connection established",
     }
 
+    credentials = {"username": secrets.token_hex(12), "password": secrets.token_hex(12)}
+    for kind in ("register", "login"):
+        send_request(channel, {"type": kind, **credentials})
+        assert receive_response(channel) == {"type": kind + "_result", "message": "ok"}
     return channel
 
 

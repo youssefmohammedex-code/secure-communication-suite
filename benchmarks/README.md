@@ -1,5 +1,9 @@
 # Benchmarks
 
+For integrated measurements, use [Phase C results](../docs/phase-c/performance.md) and
+[reproduction commands](../docs/phase-c/reproduce.md). The earlier measurements below are
+historical. Their modeled chat costs are separate from the measured encrypted TCP exchanges.
+
 Performance measurements for the report. They are not part of CI, because timings depend on the machine.
 
 ## Running

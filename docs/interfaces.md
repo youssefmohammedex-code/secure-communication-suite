@@ -105,16 +105,32 @@ Private keys must be stored in encrypted form. Expired keys must be rejected.
 
 ## 6. Member 6 — Authentication and UI
 
-Files: modules/authentication.py and ui/cli.py
+| Module | Responsibility |
+|---|---|
+| `main.py` | Launch the default Tkinter GUI or select the CLI with `--cli` |
+| `ui/gui.py` | Account, chat and demonstration tabs, background work and Tk updates |
+| `ui/cli.py` | Terminal menus, hidden password entry and message loop |
+| `ui/session.py` | Shared Controller for connections, enrollment, authentication and messaging |
+| `ui/demos.py` | Standalone cryptographic demonstrations |
+| `modules/authentication.py` | Account records, password verification, lockout, enrolled keys, challenges and session lifecycle |
+| `network/accounts.py` | Bind the challenge and server-held token to one connection and serialize shared account operations |
+| `network/server.py` | Dispatch protected requests and enforce session checks |
+| `network/client.py` | Send account and message requests over the verified channel |
 
 Functions:
 
     register_user(username: str, password: str) -> bool
     login_user(username: str, password: str) -> bool
+    set_user_public_key(username: str, public_key: bytes) -> bool
+    is_account_locked(username: str) -> bool
     generate_challenge() -> bytes
+    discard_challenge(challenge: bytes) -> None
     verify_challenge(challenge: bytes, signature: bytes, public_key: bytes) -> bool
+    authenticate_challenge(username: str, challenge: bytes, signature: bytes) -> bool
     create_session(username: str) -> str
     validate_session(token: str) -> bool
+    session_username(token: str) -> str | None
+    destroy_session(token: str) -> None
 
 Password storage uses salted PBKDF2-SHA256.
 
@@ -122,7 +138,7 @@ Authentication includes account lockout and RSA challenge-response.
 
 Challenges must be fresh and single-use. Public keys used for user authentication must be associated with the registered user.
 
-The server controls session creation and validation.
+The server uses `authenticate_challenge` with the username bound to the pending challenge and the account’s enrolled public key. The server controls session creation and validation.
 
 ## 7. Member 1 — Network Security
 
@@ -132,15 +148,30 @@ Files:
 - network/protocol.py
 - network/handshake.py
 - network/secure_channel.py
+- network/accounts.py
+- network/replay_protection.py
+- network/security_utils.py
+- network/server_identity.py
 
 Client interface:
 
     class SecureClient:
-        connect(host, port)
-        authenticate(username, password)
+        connect(host="127.0.0.1", port=5000, trusted_server_fingerprint=None)
+        register(username, password) -> bool
+        authenticate(username, password) -> bool
+        enroll_public_key(public_key: bytes) -> bool
+        request_challenge(username) -> bytes | Literal[False]
+        respond_to_challenge(signature: bytes) -> bool
+        logout() -> bool
         send_message(message)
         receive_message()
         disconnect()
+
+Supply a trusted fingerprint to SecureClient, to connect as its third argument or via SCS_SERVER_FINGERPRINT.
+connected means verified transport. authenticated reflects the last server result and can change on the next request.
+The server checks its own session on every chat request. Account methods require an idle connected client.
+Read a pending message response before another operation. Transport failures clear the connection and raise.
+No server token is returned. See [network protocol](network_protocol.md).
 
 Network communication uses TCP sockets.
 
@@ -150,7 +181,7 @@ AES and HMAC keys are separate. Communication directions maintain independent ke
 
 Public keys must be authenticated against trusted fingerprints or another agreed trust mechanism before key exchange.
 
-The UI uses the SecureClient interface.
+Both interfaces call `ui.session.Controller`, which uses `SecureClient`.
 
 ## 8. Integration Rules
 

@@ -1,3 +1,6 @@
+> For Phase B regression counts, current security coverage and the real accept-loop suite see
+> [Phase B verification](phase-b.md). Earlier module counts below describe their original milestones.
+
 # Test Plan
 
 Owner: Member 4 (hashing and testing lead). Status as of 13 December 2026.

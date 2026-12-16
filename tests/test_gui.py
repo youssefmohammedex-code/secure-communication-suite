@@ -9,6 +9,7 @@ import time
 import tkinter as tk
 
 import pytest
+from fake_client import FakeClient
 
 from modules import authentication
 from ui import demos
@@ -20,34 +21,6 @@ def fresh_state():
     authentication.reset_state()
     yield
     authentication.reset_state()
-
-
-class FakeClient:
-    """Stands in for SecureClient: no network, authenticate not wired yet."""
-
-    def __init__(self, connected=True, fail_connect=False):
-        self.connected = connected
-        self.fail_connect = fail_connect
-        self.sent = []
-
-    def connect(self, host, port):
-        if self.fail_connect:
-            raise ConnectionRefusedError("refused")
-        self.connected = True
-
-    def disconnect(self):
-        self.connected = False
-
-    def authenticate(self, username, password):
-        raise NotImplementedError
-
-    def send_message(self, message):
-        if not self.connected:
-            raise ConnectionError("Client is not connected")
-        self.sent.append(message)
-
-    def receive_message(self):
-        return f"Server received: {self.sent[-1]}"
 
 
 @pytest.fixture
@@ -133,7 +106,7 @@ def test_login_reports_locked_account(controller):
 def test_logout_ends_the_session(controller):
     controller.register("alice", "pw", "pw")
     controller.login_password("alice", "pw")
-    token = controller.token
+    token = controller.client.account.token
     controller.logout()
     assert not controller.logged_in
     assert not authentication.validate_session(token)
@@ -147,7 +120,8 @@ def test_enroll_then_challenge_login(controller):
     assert controller.enroll_key("alice", "pw").ok
     result = controller.login_challenge("alice")
     assert result.ok and controller.logged_in
-    assert "rejected" in result.message  # the replay was refused
+    assert "RSA challenge-response" in result.message
+    assert not authentication._store.challenges
 
 
 def test_enroll_needs_the_right_password(controller):
@@ -205,7 +179,7 @@ def test_send_reports_missing_connection():
 def test_expired_session_blocks_sending(controller):
     controller.register("alice", "pw", "pw")
     controller.login_password("alice", "pw")
-    authentication.destroy_session(controller.token)
+    authentication.destroy_session(controller.client.account.token)
     result = controller.send("hello")
     assert not result.ok and "session ended" in result.message
     assert controller.username is None
@@ -281,10 +255,12 @@ def app():
 def test_window_starts_offline_and_signed_out(app):
     assert "Offline" in app.connection_label.cget("text")
     assert app.user_label.cget("text") == "Not signed in"
-    assert "chat does not" in app.status_label.cget("text")
+    assert "standalone demos" in app.status_label.cget("text")
 
 
 def test_window_register_and_sign_in_flow(app):
+    app.controller.client.fail_connect = False
+    app.reconnect()
     app.reg_user.set("alice")
     app.reg_pass.set("pw")
     app.reg_confirm.set("pw")
@@ -300,6 +276,8 @@ def test_window_register_and_sign_in_flow(app):
 
 
 def test_window_shows_register_error(app):
+    app.controller.client.fail_connect = False
+    app.reconnect()
     app.reg_user.set("alice")
     app.reg_pass.set("pw")
     app.reg_confirm.set("different")
@@ -308,6 +286,8 @@ def test_window_shows_register_error(app):
 
 
 def test_window_chat_round_trip(app):
+    app.controller.client.fail_connect = False
+    app.reconnect()
     app.controller.register("alice", "pw", "pw")
     app.controller.login_password("alice", "pw")
     app.controller.client.connected = True
@@ -333,8 +313,49 @@ def test_window_runs_a_demo(app):
 
 
 def test_window_sign_out(app):
+    app.controller.client.fail_connect = False
+    app.reconnect()
     app.controller.register("alice", "pw", "pw")
     app.controller.login_password("alice", "pw")
     app._refresh_state()
     app.sign_out()
     assert app.user_label.cget("text") == "Not signed in"
+
+
+def test_offline_accounts_are_disabled(app):
+    assert not app.controller.register("offline", "pw", "pw").ok
+    assert not authentication.login_user("offline", "pw")
+
+
+def test_window_reconnect_and_busy(app):
+    app.controller.client.fail_connect = False
+    app.pin.insert(0, "configured")
+    app.reconnect()
+    assert app.controller.client.trusted_server_fingerprint.startswith("configured")
+    app.controller.register("alice", "pw", "pw")
+    app.controller.login_password("alice", "pw")
+    app._busy = 1
+    app.sign_out()
+    assert app.controller.logged_in
+    app._busy = 0
+    app.disconnect()
+    assert not app.controller.logged_in
+    app.reconnect()
+    assert app.controller.connected and not app.controller.logged_in
+
+
+def test_worker_completion_runs_on_tk_thread(app):
+    import threading
+
+    ui_thread = threading.get_ident()
+    completed = []
+    app._run_async = app._thread_async
+    app._async(threading.get_ident, lambda worker: completed.append((worker, threading.get_ident())))
+    deadline = time.monotonic() + 5
+    while not completed and time.monotonic() < deadline:
+        app.update()
+        time.sleep(0.01)
+    assert completed
+    worker, callback = completed[0]
+    assert worker != ui_thread and callback == ui_thread
+    assert not app._busy

@@ -14,17 +14,16 @@ keys stay in memory and are never displayed or saved.
 """
 
 import contextlib
-import io
+import os
 import queue
+import socket
 import threading
 import tkinter as tk
 from collections.abc import Callable
-from dataclasses import dataclass
 from tkinter import ttk
 
-from modules import authentication, rsa_module
-from network.client import SecureClient
 from ui import demos
+from ui.session import Controller, Result
 
 # Colors and fonts -----------------------------------------------------------
 
@@ -45,174 +44,7 @@ FONT_BOLD = ("Segoe UI", 10, "bold")
 FONT_TITLE = ("Segoe UI", 16, "bold")
 FONT_MONO = ("Consolas", 10)
 
-DEV_WARNING = (
-    "Development mode: network traffic is not encrypted yet. "
-    "Do not use real passwords or sensitive data."
-)
-
-
-# Logic (no widgets) ----------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Result:
-    """Outcome of an action: whether it worked and what to tell the user."""
-
-    ok: bool
-    message: str
-
-
-class Controller:
-    """Everything the window does, without any widgets."""
-
-    def __init__(self, client=None, host: str = "127.0.0.1", port: int = 5000):
-        self.client = client if client is not None else SecureClient()
-        self.host = host
-        self.port = port
-        self.token: str | None = None
-        self.username: str | None = None
-        self._private_keys: dict[str, bytes] = {}
-
-    # Connection
-
-    @property
-    def connected(self) -> bool:
-        return bool(getattr(self.client, "connected", False))
-
-    def connect(self) -> Result:
-        """Connect (or reconnect) to the server."""
-        try:
-            if self.connected:
-                self.client.disconnect()
-            self.client.connect(self.host, self.port)
-        except (ConnectionError, OSError) as error:
-            return Result(False, f"Offline: {error}")
-        return Result(True, f"Connected to {self.host}:{self.port}")
-
-    def disconnect(self) -> None:
-        with contextlib.suppress(Exception):
-            self.client.disconnect()
-
-    # Session
-
-    @property
-    def logged_in(self) -> bool:
-        return bool(self.token) and authentication.validate_session(self.token)
-
-    def _start_session(self, username: str) -> None:
-        self.token = authentication.create_session(username)
-        self.username = username
-
-    def logout(self) -> None:
-        if self.token:
-            authentication.destroy_session(self.token)
-        self.token = None
-        self.username = None
-
-    # Accounts
-
-    def register(self, username: str, password: str, confirm: str) -> Result:
-        if not username or not password:
-            return Result(False, "Enter a username and a password.")
-        if password != confirm:
-            return Result(False, "The passwords do not match.")
-        try:
-            created = authentication.register_user(username, password)
-        except (TypeError, ValueError) as error:
-            return Result(False, str(error))
-        if not created:
-            return Result(False, f"The username '{username}' is already taken.")
-        return Result(True, f"Account '{username}' created. You can sign in now.")
-
-    def login_password(self, username: str, password: str) -> Result:
-        if not username or not password:
-            return Result(False, "Enter your username and password.")
-        if authentication.is_account_locked(username):
-            return Result(False, "This account is locked after too many failed attempts.")
-
-        try:
-            if self.client.authenticate(username, password):
-                self._start_session(username)
-                return Result(True, f"Signed in as '{username}' (server).")
-            return Result(False, "Invalid username or password.")
-        except NotImplementedError:
-            pass  # Server-side login is not wired yet; verify locally.
-
-        if authentication.login_user(username, password):
-            self._start_session(username)
-            return Result(True, f"Signed in as '{username}'.")
-        if authentication.is_account_locked(username):
-            return Result(False, "Too many failed attempts. The account is now locked.")
-        return Result(False, "Invalid username or password.")
-
-    def enroll_key(self, username: str, password: str) -> Result:
-        """Create an RSA key pair for an account and bind the public key."""
-        if not username or not password:
-            return Result(False, "Enter your username and password first.")
-        if authentication.is_account_locked(username):
-            return Result(False, "This account is locked after too many failed attempts.")
-        if not authentication.login_user(username, password):
-            return Result(False, "Invalid username or password.")
-
-        private_key, public_key = rsa_module.generate_key_pair()
-        authentication.set_user_public_key(username, public_key)
-        self._private_keys[username] = private_key
-        return Result(
-            True,
-            f"RSA key enrolled for '{username}'. The private key stays in memory.",
-        )
-
-    def login_challenge(self, username: str) -> Result:
-        """Sign in by signing a fresh server challenge (no password)."""
-        if not username:
-            return Result(False, "Enter your username.")
-        private_key = self._private_keys.get(username)
-        if private_key is None:
-            return Result(False, "No RSA key for this user here. Enroll a key first.")
-
-        challenge = authentication.generate_challenge()
-        signature = rsa_module.sign(challenge, private_key)
-        if not authentication.authenticate_challenge(username, challenge, signature):
-            return Result(False, "Challenge-response failed.")
-
-        self._start_session(username)
-        replay = authentication.authenticate_challenge(username, challenge, signature)
-        replay_text = "ACCEPTED (problem!)" if replay else "rejected"
-        return Result(
-            True,
-            f"Signed in as '{username}' with RSA challenge-response. "
-            f"Replaying the same response: {replay_text}.",
-        )
-
-    # Chat
-
-    def send(self, text: str) -> Result:
-        """Send one chat message and return the server's reply."""
-        if not text:
-            return Result(False, "")
-        if not self.logged_in:
-            self.logout()
-            return Result(False, "Your session ended. Please sign in again.")
-        if not self.connected:
-            return Result(False, "Not connected to the server.")
-        try:
-            self.client.send_message(text)
-            return Result(True, self.client.receive_message())
-        except (ConnectionError, OSError, ValueError) as error:
-            return Result(False, f"Connection problem: {error}")
-
-    # Demos
-
-    def run_demo(self, index: int, text: str = "") -> str:
-        """Run demo number ``index`` and return everything it printed."""
-        _, demo = demos.DEMOS[index]
-        buffer = io.StringIO()
-        with contextlib.redirect_stdout(buffer):
-            try:
-                demo(lambda label: text)
-            except (ValueError, TypeError, OSError) as error:
-                print(f"[ERROR] {error}")
-        return buffer.getvalue()
+NOTICE = "Verified connections use encrypted TCP. Standalone demos use temporary keys."
 
 
 # Window ----------------------------------------------------------------------
@@ -229,6 +61,8 @@ class App(tk.Tk):
         self._run_async = run_async or self._thread_async
         self._results: queue.Queue = queue.Queue()
         self._busy = 0
+        self._closing = False
+        self._interrupt_pending = False
 
         self.title("Secure Communication Suite")
         self.geometry("980x800")
@@ -237,11 +71,18 @@ class App(tk.Tk):
 
         self._build_style()
         self._build_header()
+        trust = ttk.Frame(self)
+        trust.pack(fill="x", padx=18, pady=6)
+        ttk.Label(trust, text=f"{controller.host}:{controller.port}    Trusted fingerprint").pack(side="left")
+        self.pin = ttk.Entry(trust)
+        self.pin.pack(side="left", fill="x", expand=True, padx=8)
+        self.pin.insert(0, controller.fingerprint or os.getenv("SCS_SERVER_FINGERPRINT", ""))
+        ttk.Button(trust, text="Disconnect", command=self.disconnect).pack(side="right")
         self._build_footer()  # packed before the notebook so it is never squeezed out
         self._build_notebook()
 
         self.protocol("WM_DELETE_WINDOW", self._close)
-        self.after(50, self._poll_results)
+        self._poll_id = self.after(50, self._poll_results)
         self._refresh_state()
         self.reconnect()
 
@@ -251,8 +92,8 @@ class App(tk.Tk):
         def target():
             try:
                 outcome = (work(), None)
-            except Exception as error:  # shown to the user, never silent
-                outcome = (None, error)
+            except Exception:  # Report on Tk thread without reflecting sensitive values.
+                outcome = (None, True)
             self._results.put((done, outcome))
 
         threading.Thread(target=target, daemon=True).start()
@@ -262,7 +103,8 @@ class App(tk.Tk):
             while True:
                 done, (value, error) = self._results.get_nowait()
                 if error is not None:
-                    self._set_status(f"Unexpected error: {error}", ok=False)
+                    self._set_status("Operation failed. Check connection and input.", ok=False)
+                    self._refresh_state()
                     self._set_busy(-1)
                     for button in (self.reconnect_button, self.send_button, self.run_button):
                         button.state(["!disabled"])
@@ -270,14 +112,22 @@ class App(tk.Tk):
                     done(value)
         except queue.Empty:
             pass
-        self.after(50, self._poll_results)
+        if self._closing and not self._busy:
+            self._finish_close()
+            return
+        if self._interrupt_pending:
+            self._interrupt()
+        self._poll_id = self.after(50, self._poll_results)
 
     def _async(self, work, done) -> None:
+        if self._busy or self._closing:
+            return
         self._set_busy(+1)
 
         def finish(value):
             self._set_busy(-1)
             done(value)
+            self._refresh_state()
 
         self._run_async(work, finish)
 
@@ -357,7 +207,7 @@ class App(tk.Tk):
 
     def _build_footer(self) -> None:
         tk.Label(
-            self, text=DEV_WARNING, bg=WARN_BG, fg=WARN_FG, font=("Segoe UI", 9),
+            self, text=NOTICE, bg=WARN_BG, fg=WARN_FG, font=("Segoe UI", 9),
             pady=6,
         ).pack(fill="x", side="bottom")
         # Status line for every tab, just above the warning.
@@ -581,7 +431,7 @@ class App(tk.Tk):
 
     def _refresh_state(self) -> None:
         if self.controller.connected:
-            self.connection_label.configure(text="\u25cf Server connected", fg="#5fe08f")
+            self.connection_label.configure(text="\u25cf Server verified", fg="#5fe08f")
         else:
             self.connection_label.configure(text="\u25cf Offline", fg="#ff8a8a")
 
@@ -589,12 +439,23 @@ class App(tk.Tk):
             self.user_label.configure(text=f"Signed in as {self.controller.username}")
             self.signout_button.state(["!disabled"])
         else:
+            if self.user_label.cget("text").startswith("Signed in as "):
+                self.chat_log.configure(state="normal")
+                self.chat_log.delete("1.0", "end")
+                self.chat_log.configure(state="disabled")
+                self.chat_text.set("")
             self.user_label.configure(text="Not signed in")
             self.signout_button.state(["disabled"])
 
     # Actions
 
     def reconnect(self) -> None:
+        if self._busy or self._closing:
+            return
+        self.controller.fingerprint = self.pin.get().strip()
+        self.login_pass.set("")
+        self.reg_pass.set("")
+        self.reg_confirm.set("")
         self._set_status("Connecting to the server...")
         self.reconnect_button.state(["disabled"])
 
@@ -605,22 +466,26 @@ class App(tk.Tk):
                 self._set_status(result.message, ok=True)
             else:
                 self._set_status(
-                    f"{result.message}. Accounts and demos still work; chat does not.",
+                    f"{result.message}. Only standalone demos work offline.",
                     ok=False,
                 )
 
         self._async(self.controller.connect, done)
 
     def do_register(self) -> None:
-        result = self.controller.register(
-            self.reg_user.get().strip(), self.reg_pass.get(), self.reg_confirm.get()
-        )
-        self._show(result)
-        if result.ok:
-            self.login_user.set(self.reg_user.get().strip())
-            self.reg_pass.set("")
-            self.reg_confirm.set("")
-            self.login_pass.set("")
+        if self._busy or self._closing:
+            return
+        name = self.reg_user.get().strip()
+        password, confirm = self.reg_pass.get(), self.reg_confirm.get()
+        self.reg_pass.set("")
+        self.reg_confirm.set("")
+
+        def done(result):
+            self._show(result)
+            if result.ok:
+                self.login_user.set(name)
+
+        self._async(lambda: self.controller.register(name, password, confirm), done)
 
     def _after_login(self, result: Result) -> None:
         self._show(result)
@@ -631,15 +496,19 @@ class App(tk.Tk):
             self.notebook.select(self.chat_tab)
 
     def do_login_password(self) -> None:
-        result = self.controller.login_password(
-            self.login_user.get().strip(), self.login_pass.get()
-        )
-        self._after_login(result)
+        if self._busy or self._closing:
+            return
+        name, password = self.login_user.get().strip(), self.login_pass.get()
+        self.login_pass.set("")
+        self._async(lambda: self.controller.login_password(name, password), self._after_login)
 
     def do_enroll_key(self) -> None:
+        if self._busy or self._closing:
+            return
         self._set_status("Generating a 2048-bit RSA key pair...")
         username = self.login_user.get().strip()
         password = self.login_pass.get()
+        self.login_pass.set("")
 
         def done(result: Result) -> None:
             self._show(result)
@@ -648,18 +517,29 @@ class App(tk.Tk):
         self._async(lambda: self.controller.enroll_key(username, password), done)
 
     def do_login_challenge(self) -> None:
+        if self._busy or self._closing:
+            return
+        self.login_pass.set("")
         self._set_status("Signing the server challenge...")
         username = self.login_user.get().strip()
         self._async(lambda: self.controller.login_challenge(username), self._after_login)
 
     def sign_out(self) -> None:
-        self.controller.logout()
-        self._refresh_state()
-        self._chat_note("Signed out.")
-        self._set_status("You are signed out.")
+        self._async(self.controller.logout, self._signed_out)
+
+    def _signed_out(self, result):
+        self.login_pass.set("")
+        self.reg_pass.set("")
+        self.reg_confirm.set("")
+        self._show(result)
         self.notebook.select(self.account_tab)
 
+    def disconnect(self):
+        self._async(self.controller.disconnect, self._signed_out)
+
     def do_send(self) -> None:
+        if self._busy or self._closing:
+            return
         text = self.chat_text.get().strip()
         if not text:
             return
@@ -679,11 +559,14 @@ class App(tk.Tk):
                 self._chat_line("Server", result.message, "server")
             else:
                 self._chat_note(result.message, "error")
+                self._set_status(result.message, ok=False)
             self._refresh_state()
 
         self._async(lambda: self.controller.send(text), done)
 
     def do_run_demo(self) -> None:
+        if self._busy or self._closing:
+            return
         selection = self.demo_list.curselection()
         if not selection:
             return
@@ -700,7 +583,34 @@ class App(tk.Tk):
         self._async(lambda: self.controller.run_demo(index, text), done)
 
     def _close(self) -> None:
-        self.controller.disconnect()
+        if self._closing:
+            return
+        busy = self._busy
+        if not busy:
+            self.disconnect()
+        self._closing = True
+        self.withdraw()
+        if busy:
+            self._interrupt_pending = True
+            self._interrupt()
+        if not self._busy:
+            self.after_cancel(self._poll_id)
+            self._finish_close()
+
+    def _interrupt(self):
+        sock = getattr(self.controller.client, "sock", None)
+        if sock is not None:
+            with contextlib.suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+
+    def _finish_close(self):
+        if self.controller.connected:
+            # A connection may have completed while the close request was queued.
+            self._interrupt_pending = False
+            self._set_busy(+1)
+            self._thread_async(self.controller.disconnect, lambda _: self._set_busy(-1))
+            self._poll_id = self.after(50, self._poll_results)
+            return
         self.destroy()
 
 

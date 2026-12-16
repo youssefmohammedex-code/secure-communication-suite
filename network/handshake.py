@@ -85,6 +85,8 @@ def _decode_field(value, expected_size):
 def _validate_public_key(public_key):
     """Require a public-only RSA-2048 key."""
 
+    if len(public_key) > 4096:
+        raise HandshakeError("Oversized RSA public key")
     imported = RSA.import_key(public_key)
 
     if imported.has_private():

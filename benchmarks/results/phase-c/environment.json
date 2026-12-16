@@ -1,0 +1,23 @@
+{
+  "utc": "2026-12-15T13:22:04.896833+00:00",
+  "os": "Windows-10-10.0.26300-SP0",
+  "cpu": "Intel64 Family 6 Model 154 Stepping 4, GenuineIntel",
+  "logical": 12,
+  "python": "3.11.9",
+  "packages": {
+    "pycryptodome": "4.7.0",
+    "matplotlib": "3.11.2",
+    "numpy": "2.4.6",
+    "pytest": "9.2.0",
+    "pytest-cov": "7.1.0",
+    "coverage": "7.18.0",
+    "ruff": "0.17.7"
+  },
+  "hardware": {
+    "cpu": "12th Gen Intel(R) Core(TM) i5-1235U",
+    "cores": 10,
+    "os": "Microsoft Windows 11 IoT Enterprise",
+    "ram_KiB": 20675640
+  },
+  "duration_s": 60.4757163999966
+}

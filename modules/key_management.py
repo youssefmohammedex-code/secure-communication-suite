@@ -34,9 +34,11 @@ import math
 import os
 import re
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from hmac import compare_digest
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from Crypto.Hash import SHA256
 from Crypto.Protocol.KDF import PBKDF2
@@ -53,6 +55,20 @@ _KEY_LIFETIME_SECONDS = 30 * 24 * 60 * 60  # 30 days
 _KEYSTORE_FORMAT = 2
 
 
+_demo_directory = ContextVar("demo_directory", default=None)
+
+
+@contextmanager
+def temporary_keystore():
+    """Isolate a demo without changing the server or other threads' paths."""
+    with TemporaryDirectory() as directory:
+        previous = _demo_directory.set(directory)
+        try:
+            yield
+        finally:
+            _demo_directory.reset(previous)
+
+
 def _keystore_dir() -> Path:
     """Directory holding encrypted key files.
 
@@ -60,7 +76,7 @@ def _keystore_dir() -> Path:
     SCS_KEYSTORE_DIR environment variable (used by tests). ``data/`` is in
     .gitignore, so stored keys are never committed.
     """
-    override = os.environ.get("SCS_KEYSTORE_DIR")
+    override = _demo_directory.get() or os.environ.get("SCS_KEYSTORE_DIR")
     base = Path(override) if override else Path("data") / "keys"
     base.mkdir(parents=True, exist_ok=True)
     return base
@@ -198,6 +214,13 @@ def save_key(name, key, password) -> None:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
 
+def _unique_fields(pairs):
+    record = dict(pairs)
+    if len(record) != len(pairs):
+        raise ValueError("Duplicate key record field")
+    return record
+
+
 def _read_record(name) -> dict:
     path = _key_path(name)
 
@@ -208,9 +231,9 @@ def _read_record(name) -> dict:
 
     try:
         record = json.loads(
-            path.read_text(encoding="utf-8")
+            path.read_text(encoding="utf-8"), object_pairs_hook=_unique_fields
         )
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, RecursionError) as exc:
         raise ValueError("Key file is corrupt") from exc
 
     required = {

@@ -34,7 +34,7 @@ Provides user registration, password-based authentication, account lockout, RSA 
 
 ### User Interface
 
-Provides a command-line interface through which users access the application and its cryptographic services.
+Tkinter and CLI share ui/session.py and the same verified SecureClient. Offline use is limited to standalone demonstrations.
 
 ## 3. Network Protocol
 
@@ -42,9 +42,9 @@ TCP is used as the underlying transport protocol.
 
 Each packet consists of a four-byte length header followed by a JSON payload. Binary cryptographic values are represented using Base64 encoding.
 
-A maximum packet size of 1 MB is enforced to prevent excessively large incoming packets.
+The JSON frame body is limited to 1 MiB (1,048,576 bytes).
 
-## 4. Planned Secure Handshake
+## 4. Secure Handshake
 
 The client establishes a TCP connection with the server.
 
@@ -54,15 +54,21 @@ Independent AES and HMAC keys are generated for each communication direction. Th
 
 Both parties verify authenticated handshake confirmation before establishing the secure channel.
 
-## 5. Planned Secure Message Transmission
+## 5. Secure Message Transmission
 
 Outgoing messages are encrypted using AES-256-GCM. Each packet contains a session identifier, message counter, nonce, ciphertext and authentication tag.
 
 An HMAC-SHA256 value is calculated over the authenticated packet fields using a separate HMAC key.
 
-The receiver verifies the HMAC, validates the session identifier and message counter, and verifies the AES-GCM authentication tag during decryption.
+The receiver processes each incoming record in this order.
 
-The receiving counter is updated only after successful cryptographic verification.
+1. Check the packet structure, exact fields, type and session identifier.
+2. Require the next positive integer counter for this direction without advancing receive state.
+3. Decode and check the HMAC length, then verify HMAC-SHA256 over the authenticated fields.
+4. Decode the nonce, ciphertext and tag, enforce size limits, decrypt and verify the GCM tag, then decode the plaintext as UTF-8.
+5. Commit the receive counter. The application then parses JSON and checks request permissions.
+
+A failed channel check leaves the receive counter unchanged. A verified record consumes its counter even if the application later denies the request.
 
 ## 6. Replay Protection
 
@@ -74,7 +80,7 @@ Duplicate, outdated and unexpected counters are rejected. Counters are authentic
 
 User authentication is performed after establishing the protected communication channel.
 
-The server verifies user credentials and restricts application services to authenticated users.
+The encrypted welcome establishes guest access. Registration leaves the user signed out. Password login or a valid RSA challenge response creates a server-held session. The server checks this session before each echo and key enrollment.
 
 ## 8. Security Scope and Limitations
 
@@ -82,4 +88,6 @@ The application is an educational secure communication system inspired by establ
 
 It is not a complete TLS implementation and is not intended to replace audited production security protocols.
 
-The initial networking prototype operates in plaintext for local development and testing only. Cryptographic protection will be enabled during module integration.
+Static RSA transport does not provide forward secrecy. No plaintext transport is supported.
+The encrypted server identity persists across restarts. Accounts, challenges and sessions do not.
+ConnectionAccount keeps the token and pending challenge per worker. See [account protocol](network_protocol.md).

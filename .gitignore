@@ -28,3 +28,13 @@ data/
 # Operating system files
 .DS_Store
 Thumbs.db
+# Local traffic captures and security tooling
+*.pcap
+*.pcapng
+*.pfx
+*.sqlite
+*.sqlite3
+*.db
+.env.*
+.ruff_cache/
+.coverage.*

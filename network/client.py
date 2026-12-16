@@ -6,7 +6,10 @@ import os
 import socket
 from contextlib import suppress
 
+from modules import rsa_module
 from network.handshake import HandshakeError, client_handshake
+from network.protocol import decode_object
+from network.security_utils import decode_bytes, encode_bytes
 
 HOST = "127.0.0.1"
 PORT = 5000
@@ -29,6 +32,7 @@ class SecureClient:
     def __init__(self, trusted_server_fingerprint=None):
         self.sock = None
         self.channel = None
+        self.authenticated = False
         self.connected = False
         self.session_id = None
 
@@ -45,6 +49,7 @@ class SecureClient:
 
         self.sock = None
         self.channel = None
+        self.authenticated = False
         self.connected = False
         self.session_id = None
         self._awaiting_response = False
@@ -102,7 +107,7 @@ class SecureClient:
                 "Server application packet is too large"
             )
 
-        packet = json.loads(serialized)
+        packet = decode_object(serialized)
 
         if not isinstance(packet, dict):
             raise ClientError(
@@ -206,16 +211,63 @@ class SecureClient:
                 "Secure handshake rejected"
             ) from error
 
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, RecursionError):
             self._close()
             raise
 
-    def authenticate(self, username, password):
-        """Server-side authentication is reserved for B7."""
+    def _account(self, kind, **fields):
+        self._require_connection()
+        if self._awaiting_response:
+            raise ClientError("Receive the previous response first")
+        try:
+            self._send_packet({"type": kind, **fields})
+            reply = self._receive_packet()
+            value = reply["message"]
+            if reply["type"] == "error":
+                if value == "Authentication required":
+                    self.authenticated = False
+                return False
+            if kind == "challenge_request" and reply["type"] == "challenge":
+                challenge = decode_bytes(value)
+                if len(challenge) == 32:
+                    return challenge
+            if (kind == "challenge_request" or reply["type"] != kind + "_result"
+                    or value not in {"ok", "denied"}):
+                raise ClientError("Invalid account response")
+            return value == "ok"
+        except (OSError, ValueError, TypeError, RecursionError):
+            self._close()
+            raise
 
-        raise NotImplementedError(
-            "Server-side authentication is not implemented yet"
-        )
+    def register(self, username, password):
+        return self._account("register", username=username, password=password)
+
+    def authenticate(self, username, password):
+        if self.authenticated:
+            raise ClientError("Log out first")
+        self.authenticated = self._account("login", username=username, password=password)
+        return self.authenticated
+
+    def enroll_public_key(self, public_key):
+        if rsa_module._import_key(public_key).has_private():
+            raise ValueError("Enrollment requires a public key")
+        return self._account("enroll_key", public_key=encode_bytes(public_key))
+
+    def request_challenge(self, username):
+        return self._account("challenge_request", username=username)
+
+    def respond_to_challenge(self, signature):
+        if self.authenticated:
+            raise ClientError("Log out first")
+        self.authenticated = self._account("challenge_response", signature=encode_bytes(signature))
+        return self.authenticated
+
+    def logout(self):
+        if not self._account("logout"):
+            self._close()
+            return False
+        self.authenticated = False
+        return True
 
     def send_message(self, message):
         """Encrypt and send one application message."""
@@ -247,7 +299,7 @@ class SecureClient:
 
             self._awaiting_response = True
 
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, RecursionError):
             self._close()
             raise
 
@@ -271,11 +323,13 @@ class SecureClient:
 
             self._awaiting_response = False
 
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, RecursionError):
             self._close()
             raise
 
         if packet["type"] == "error":
+            if packet["message"] == "Authentication required":
+                self.authenticated = False
             raise ValueError(
                 f"Server rejected request: {packet['message']}"
             )
@@ -323,7 +377,7 @@ class SecureClient:
 
                 graceful = True
 
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, RecursionError):
             graceful = False
 
         finally:

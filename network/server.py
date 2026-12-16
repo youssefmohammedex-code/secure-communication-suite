@@ -4,9 +4,12 @@
 import json
 import socket
 import threading
+from contextlib import contextmanager, suppress
 from getpass import getpass
 
+from network.accounts import FIELDS, ConnectionAccount
 from network.handshake import HandshakeError, server_handshake
+from network.protocol import decode_object
 from network.secure_channel import SecureChannelError
 from network.server_identity import (
     get_server_fingerprint,
@@ -44,7 +47,7 @@ def receive_application_packet(channel):
     if len(serialized.encode("utf-8")) > MAX_APPLICATION_PACKET_BYTES:
         raise ValueError("Application packet too large")
 
-    packet = json.loads(serialized)
+    packet = decode_object(serialized)
 
     if not isinstance(packet, dict):
         raise TypeError("Invalid application packet")
@@ -75,6 +78,7 @@ def handle_client(
 ):
     """Handle one authenticated encrypted transport connection."""
 
+    account = ConnectionAccount()
     print(f"[CONNECTED] {client_address}")
 
     try:
@@ -103,6 +107,12 @@ def handle_client(
             packet = receive_application_packet(channel)
 
             packet_type = packet["type"]
+
+            if packet_type in FIELDS:
+                kind, message = account.handle(packet)
+                del packet  # Release credential fields before blocking on the next read.
+                send_application_packet(channel, {"type": kind, "message": message})
+                continue
 
             if packet_type == "disconnect":
                 if set(packet) != {"type"}:
@@ -148,6 +158,10 @@ def handle_client(
                     )
                     continue
 
+                if not account.active():
+                    send_error(channel, "Authentication required")
+                    continue
+
                 # Never print decrypted application messages.
                 print(f"[SECURE MESSAGE] {client_address}")
 
@@ -177,10 +191,11 @@ def handle_client(
     except TimeoutError:
         print(f"[TIMEOUT] {client_address}")
 
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, RecursionError):
         print(f"[INVALID CONNECTION] {client_address}")
 
     finally:
+        account.close()
         client_socket.close()
 
         print(f"[CLOSED] {client_address}")
@@ -207,10 +222,28 @@ def _client_worker(
         client_slots.release()
 
 
+@contextmanager
+def _workers():
+    """Stop in-flight socket work before the server returns."""
+    workers = {}
+    try:
+        yield workers
+    finally:
+        for connection in workers.values():
+            with suppress(OSError):
+                connection.shutdown(socket.SHUT_RDWR)
+        for worker in workers:
+            if worker.ident is not None:
+                worker.join()
+
+
 def start_server(
     host=HOST,
     port=PORT,
     password=None,
+    *,
+    ready=None,
+    stop_event=None,
 ):
     """Load the persistent identity and start the server."""
 
@@ -234,7 +267,7 @@ def start_server(
     client_slots = threading.BoundedSemaphore(MAX_CLIENTS)
 
     try:
-        with socket.socket(
+        with _workers() as workers, socket.socket(
             socket.AF_INET,
             socket.SOCK_STREAM,
         ) as server_socket:
@@ -253,7 +286,7 @@ def start_server(
             print("=" * 65)
             print("SECURE COMMUNICATION SUITE")
             print("Encrypted Development Server")
-            print("User authentication: NOT YET ENFORCED")
+            print("User authentication: required for chat")
             print("=" * 65)
 
             print(f"[SERVER] Listening on {host}:{actual_port}")
@@ -270,10 +303,19 @@ def start_server(
 
             print("[SERVER] Waiting for secure clients...")
 
-            while True:
-                client_socket, client_address = (
-                    server_socket.accept()
-                )
+            if stop_event is not None:
+                server_socket.settimeout(0.1)
+            if ready is not None:
+                ready(actual_port)
+
+            while stop_event is None or not stop_event.is_set():
+                try:
+                    client_socket, client_address = server_socket.accept()
+                except TimeoutError:
+                    continue
+                for worker in list(workers):
+                    if not worker.is_alive():
+                        del workers[worker]
 
                 if not client_slots.acquire(blocking=False):
                     print(f"[SERVER BUSY] {client_address}")
@@ -295,6 +337,7 @@ def start_server(
                 )
 
                 try:
+                    workers[client_thread] = client_socket
                     client_thread.start()
 
                 except RuntimeError:
@@ -302,6 +345,8 @@ def start_server(
                     client_slots.release()
 
                     print("[ERROR] Unable to start client worker")
+
+        return 0
 
     except KeyboardInterrupt:
         print("\n[SERVER] Shutting down...")

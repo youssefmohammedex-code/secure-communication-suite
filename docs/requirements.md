@@ -12,7 +12,7 @@ This document states what the Secure Communication Suite must do and how each re
 
 ### 1.2 Scope
 
-The suite is a Python command-line application. A client and a server talk over TCP. The application protects data in transit (AES-256-GCM, HMAC-SHA256, replay protection) and at rest (encrypted files and keystore), and authenticates users with a password and an RSA challenge-response.
+The Python suite opens a Tkinter GUI by default. Use `python main.py --cli` for the alternative terminal interface. A client and a server talk over TCP. The application protects data in transit (AES-256-GCM, HMAC-SHA256, replay protection) and at rest (encrypted files and keystore), and authenticates users with a password or an enrolled RSA challenge-response.
 
 It is an educational system inspired by TLS. It is not a replacement for audited production protocols.
 
@@ -25,12 +25,12 @@ It is an educational system inspired by TLS. It is not a replacement for audited
 | HMAC-SHA256 | Keyed message authentication code, 32-byte output |
 | PBKDF2 | Password-based key derivation, used here with HMAC-SHA256 and a per-user random salt |
 | Challenge-response | The server sends a fresh random nonce, the client signs it with its RSA private key, the server verifies the signature |
-| Session token | HMAC-signed token issued by the server after a successful login |
+| Session token | Random 256-bit value retained on the server for one connection |
 | CLI | Command-line interface (`ui/cli.py`) |
 
 ### 1.4 Technology decisions (agreed at kickoff)
 
-Python, PyCryptodome, AES-256-GCM, RSA-2048 OAEP/PSS with SHA-256, SHA-256 and HMAC-SHA256, PBKDF2 for passwords, TCP sockets, a CLI, and pytest.
+Python, PyCryptodome, AES-256-GCM, RSA-2048 OAEP/PSS with SHA-256, SHA-256 and HMAC-SHA256, PBKDF2 for passwords, TCP sockets, Tkinter, a CLI and pytest.
 
 ### 1.5 References
 
@@ -52,9 +52,9 @@ Python, PyCryptodome, AES-256-GCM, RSA-2048 OAEP/PSS with SHA-256, SHA-256 and H
 | Hashing and HMAC | `modules/hashing_module.py` | Member 4 |
 | Key management | `modules/key_management.py` | Member 5 |
 | Authentication | `modules/authentication.py` | Member 6 |
-| Command-line interface | `ui/cli.py` | Member 6 |
+| GUI, CLI, shared controller and demos | `ui/gui.py`, `ui/cli.py`, `ui/session.py`, `ui/demos.py` | Member 6 |
 
-The CLI drives every module. Authentication is performed by the server after the protected channel is established. The UI talks to the network only through the `SecureClient` interface.
+Both clients use the shared controller for network operations. Authentication is performed by the server after the protected channel is established. The UI talks to the network only through the `SecureClient` interface.
 
 ### 2.2 User classes
 
@@ -67,14 +67,14 @@ The CLI drives every module. Authentication is performed by the server after the
 
 ### 2.3 Operating environment
 
-Python 3.12 or newer, PyCryptodome, Windows, Linux or macOS. Client and server run on one machine (127.0.0.1, port 5000) or on a local network.
+The verified environment was Windows with CPython 3.11.9, PyCryptodome and Tcl/Tk. The default server listens on 127.0.0.1 port 5000.
 
 ### 2.4 Constraints and assumptions
 
 - Module function signatures are frozen and may only change with the team lead's agreement.
 - Cryptographic primitives come from PyCryptodome; none are written from scratch.
 - Binary data is sent as Base64 inside JSON, framed with a 4-byte length prefix. Maximum packet size is 1 MB.
-- The development network version is plaintext. Real passwords must not be used with it until the secure channel is integrated.
+- Network operations require an encrypted channel and an independently trusted fingerprint.
 - The server is trusted to hold the user database and the session secret.
 - A client knows a trusted fingerprint of the server's public key before the key exchange (`docs/architecture.md` section 4).
 - Unauthenticated users may only connect and attempt registration or login; authenticated users may exchange application messages. The server operator starts the server and never reads user secrets, which are never logged.
@@ -123,7 +123,7 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 | FR-A18 | `create_session(username)` is called by the server after successful authentication; it refuses an unknown user | authentication | M |
 | FR-A19 | A token is a 256-bit random value (`secrets.token_hex(32)`) recorded server-side with its username and an expiry (default 1 hour). Because the token is unguessable and checked against server state, no client can forge or alter one | authentication | M |
 | FR-A20 | `validate_session(token)` returns `True` only for a known, unexpired token; malformed, made-up or expired tokens return `False` | authentication | M |
-| FR-A21 | The server rejects application messages from connections that have no valid session (needs Member 1's server-side integration) | authentication, network | M |
+| FR-A21 | The server rejects application messages from connections that have no valid session | authentication, network | M |
 | FR-A22 | A session can be ended (logout) and is then invalid | authentication | S |
 
 ### 3.5 Command-line interface (Member 6)
@@ -138,7 +138,7 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 | FR-U6 | The CLI demonstrates key management: store, load, fingerprint, rotate and expiry | ui | M |
 | FR-U7 | Passwords are entered without echo (`getpass`) and never printed | ui | M |
 | FR-U8 | Errors are shown as clear messages, not stack traces; a feature whose module is unavailable reports that instead of crashing | ui | M |
-| FR-U9 | While the network layer is plaintext, the CLI shows a visible development-mode warning | ui | S |
+| FR-U9 | Retired with plaintext mode. The CLI requires a verified connection for network functions | ui | S |
 | FR-U10 | A graphical window (`ui/gui.py`, started by `python main.py`) offers the same functions as the CLI in three tabs: Account (register, password login, RSA key enrollment and challenge-response login), Chat and Crypto Demos. The text menu remains available with `--cli` and is used automatically if tkinter is missing | ui | S |
 | FR-U11 | The window never freezes: slow work (RSA key generation, demos, network calls) runs on a background thread. Password fields are masked and cleared after use, and private keys are never shown or saved | ui | S |
 
@@ -173,7 +173,7 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 | NFR-S4 | Secret and MAC comparisons are constant time |
 | NFR-S5 | Invalid cryptographic input is rejected, not silently accepted |
 | NFR-S6 | The server does not reveal whether a username exists, and login failure messages are uniform |
-| NFR-S7 | Login must be performed only over the protected channel once integration is finished |
+| NFR-S7 | Login must be performed only over the protected channel |
 | NFR-S8 | Brute-force guessing is limited by account lockout |
 
 ### 4.2 Reliability and usability
@@ -229,13 +229,13 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 | CLI that drives every demo | FR-U1–U9 |
 | Unit tests: wrong password, locked account, forged challenge response | US-2, US-3, US-4 |
 
-## 7. Open Items
+## 7. Integration decisions
 
-1. **Binding a public key to a user (decided, needs lead's confirmation).** The frozen `register_user(username, password)` has no public-key parameter, yet `docs/interfaces.md` requires keys to be associated with the registered user. The implementation adds two helpers, `set_user_public_key` and `authenticate_challenge`, which do not change any frozen signature.
+1. **Binding a public key to a user (implemented).** The frozen `register_user(username, password)` has no public-key parameter, yet `docs/interfaces.md` requires keys to be associated with the registered user. The implementation adds two helpers, `set_user_public_key` and `authenticate_challenge`, which do not change any frozen signature.
 2. **Where the server keeps user data (decided).** All authentication state (accounts, challenges, sessions) lives in process memory and is lost when the server restarts. Nothing is written to disk, so no password, salt or token can be committed. A persistent store is out of scope.
-3. **Packet types for authentication (open, Member 1).** `SecureClient.authenticate()` still raises `NotImplementedError` and the server has no authentication flow. Proposed message types, carried inside the secure channel: `register`, `login`, `challenge_request`, `challenge`, `challenge_response`, `auth_result` (carrying the session token), and `logout`. Until this lands, the CLI authenticates against the local module.
+3. **Account packets.** See [the protocol](network_protocol.md). The server retains FR-A19 tokens and checks each protected operation. No token is returned to the UI.
 4. **Defaults (decided, adjustable).** 5 failed attempts, 5-minute lock, 60-second challenge lifetime, 1-hour session, 200,000 PBKDF2 iterations.
-5. **Key management (open, Member 5).** `modules/key_management.py` is not yet delivered, so FR-K1 to FR-K4 and the CLI key-management demo (FR-U6) depend on it.
+5. **Key management.** The standalone demo uses a temporary encrypted keystore including rotation and expiry checks.
 
 ## 8. Security Scope and Limitations
 
@@ -247,12 +247,14 @@ Each functional and security requirement is checked by the tests catalogued in `
 
 ## 10. Implementation Status
 
+Server-side authentication and authorization are complete. `network/accounts.py` binds login state to a connection. `network/server.py` checks that state before each echo. Both interfaces passed manual verification. See the [final verification summary](../README.md).
+
 | Area | Requirements | Status |
 |---|---|---|
 | Registration, login, lockout, challenge-response, sessions | FR-A1 to FR-A20, FR-A22 | Done and tested (`tests/test_authentication.py`) |
-| Server rejects unauthenticated messages | FR-A21, NFR-S7 | Waiting for Member 1's secure channel |
+| Server rejects unauthenticated messages | FR-A21, NFR-S7 | Implemented in server.py and accounts.py. See test_phase_b.py |
 | CLI: register, login, chat | FR-U1 (password), FR-U2, FR-U7 | Done |
 | CLI: challenge-response login, AES, RSA, hashing and tamper demos | FR-U1, FR-U3 to FR-U5 | Done in this branch |
-| CLI: key management demo | FR-U6 | Waiting for Member 5; the CLI reports the module as unavailable |
-| CLI: error handling and dev-mode warning | FR-U8, FR-U9 | Done in this branch |
-| Graphical interface | FR-U10, FR-U11 | Done in this branch (`ui/gui.py`, `tests/test_gui.py`, screenshots in `docs/screenshots/`) |
+| CLI: key management demo | FR-U6 | Implemented using a temporary store |
+| CLI errors and transport status | FR-U8, FR-U9 | Plaintext mode retired. Only standalone demos work offline |
+| Graphical interface | FR-U10, FR-U11 | Verified manually and covered by `tests/test_gui.py` |

@@ -1,14 +1,18 @@
 
 """Integration and security tests for SecureClient."""
 
+import base64
+import hmac
 import json
+import secrets
 import socket
+import struct
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import pytest
 
-from modules import key_management, rsa_module
+from modules import authentication, key_management, rsa_module
 from network import handshake
 from network.client import (
     MAX_MESSAGE_BYTES,
@@ -36,6 +40,7 @@ def identity():
 def configure_test_environment(monkeypatch):
     """Isolate fingerprint configuration and timeouts."""
 
+    monkeypatch.setattr(authentication, "_store", authentication._Store())
     monkeypatch.delenv(
         "SCS_SERVER_FINGERPRINT",
         raising=False,
@@ -118,9 +123,17 @@ def test_successful_connection(identity):
         assert len(client.session_id) == 64
 
 
+def sign_in(client):
+    name = secrets.token_hex(12)
+    password = secrets.token_hex(12)
+    assert client.register(name, password)
+    assert client.authenticate(name, password)
+
+
 def test_encrypted_message(identity):
     with running_server(identity) as (client, host, port):
         client.connect(host, port)
+        sign_in(client)
 
         client.send_message("Hello secure server")
 
@@ -132,6 +145,7 @@ def test_encrypted_message(identity):
 def test_multiple_messages(identity):
     with running_server(identity) as (client, host, port):
         client.connect(host, port)
+        sign_in(client)
 
         for index in range(10):
             message = f"Message {index}"
@@ -146,6 +160,7 @@ def test_multiple_messages(identity):
 def test_unicode_message(identity):
     with running_server(identity) as (client, host, port):
         client.connect(host, port)
+        sign_in(client)
 
         message = "Hello - مرحبا"
 
@@ -159,6 +174,7 @@ def test_unicode_message(identity):
 def test_empty_message(identity):
     with running_server(identity) as (client, host, port):
         client.connect(host, port)
+        sign_in(client)
 
         client.send_message("")
 
@@ -276,6 +292,7 @@ def test_duplicate_connection(identity):
 def test_invalid_message_type(identity):
     with running_server(identity) as (client, host, port):
         client.connect(host, port)
+        sign_in(client)
 
         with pytest.raises(TypeError):
             client.send_message(12345)
@@ -292,6 +309,7 @@ def test_invalid_message_type(identity):
 def test_oversized_message(identity):
     with running_server(identity) as (client, host, port):
         client.connect(host, port)
+        sign_in(client)
 
         with pytest.raises(
             ValueError,
@@ -326,6 +344,7 @@ def test_receive_without_pending_response(identity):
 def test_second_send_before_receive(identity):
     with running_server(identity) as (client, host, port):
         client.connect(host, port)
+        sign_in(client)
 
         client.send_message("First message")
 
@@ -376,6 +395,7 @@ def test_repeated_disconnect(identity):
 def test_disconnect_with_pending_response(identity):
     with running_server(identity) as (client, host, port):
         client.connect(host, port)
+        sign_in(client)
 
         client.send_message("Pending message")
 
@@ -414,10 +434,10 @@ def test_fresh_sessions(identity):
     assert set(first_keys).isdisjoint(second_keys)
 
 
-def test_authentication_not_implemented():
+def test_authentication_requires_connection():
     client = SecureClient()
 
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(ConnectionError):
         client.authenticate("test_user", "test_password")
 
 
@@ -594,6 +614,7 @@ def test_concurrent_clients(identity):
         ) as (client, host, port):
 
             client.connect(host, port)
+            sign_in(client)
 
             message = f"Concurrent client {index}"
 
@@ -611,3 +632,172 @@ def test_concurrent_clients(identity):
         )
 
     assert len(set(sessions)) == 4
+
+
+@pytest.fixture
+def account_client(identity):
+    authentication.reset_state()
+    with running_server(identity) as (client, host, port):
+        client.connect(host, port)
+        yield client
+    assert not authentication._store.sessions
+    assert not authentication._store.challenges
+    authentication.reset_state()
+
+
+def assert_denied(client):
+    client.send_message("restricted")
+    with pytest.raises(ValueError, match="Authentication required"):
+        client.receive_message()
+
+
+def test_account_lifecycle(account_client):
+    c = account_client
+    assert_denied(c)
+    assert c.register("student", "temporary")
+    assert not c.register("student", "other")
+    assert not c.authenticate("unknown", "temporary")
+    assert not c.authenticate("student", "incorrect")
+    assert_denied(c)
+    assert c.authenticate("student", "temporary")
+    c.send_message("hello")
+    assert c.receive_message() == "Server received: hello"
+    assert c.logout()
+    assert_denied(c)
+
+
+def test_remote_lockout(account_client):
+    c = account_client
+    assert c.register("user", "temporary")
+    for _ in range(5):
+        assert not c.authenticate("user", "wrong")
+    assert authentication.is_account_locked("user")
+    assert not c.authenticate("user", "temporary")
+    assert_denied(c)
+
+
+@pytest.mark.parametrize("fields", [
+    {}, {"username": "x", "password": 3}, {"username": [], "password": "p"},
+    {"username": "a"*129, "password": "p"}, {"username": "x", "password": "p"*1025},
+    {"username": "x", "password": "p", "token": "forged"},
+])
+def test_invalid_login(account_client, fields):
+    account_client._send_packet({"type": "login", **fields})
+    assert account_client._receive_packet()["type"] == "error"
+    assert_denied(account_client)
+
+
+def test_remote_rsa(account_client):
+    c = account_client
+    private, public = rsa_module.generate_key_pair()
+    with pytest.raises(ValueError, match="public key"):
+        c.enroll_public_key(private)
+    assert not c.enroll_public_key(public)
+    assert c.register("user", "temporary")
+    assert c.authenticate("user", "temporary")
+    assert c.enroll_public_key(public)
+    assert c.logout()
+    signature = rsa_module.sign(c.request_challenge("user"), private)
+    assert c.respond_to_challenge(signature)
+    assert c.logout()
+    assert not c.respond_to_challenge(signature)
+    c.request_challenge("user")
+    assert not c.respond_to_challenge(signature)
+    assert_denied(c)
+
+
+def test_session_isolation(account_client, identity):
+    sign_in(account_client)
+    token, = authentication._store.sessions
+    with running_server(identity) as (other, host, port):
+        other.connect(host, port)
+        other._send_packet({"type": "message", "message": "x", "token": token})
+        assert other._receive_packet()["type"] == "error"
+        assert_denied(other)
+    assert authentication.validate_session(token)
+    authentication.destroy_session(token)
+    assert_denied(account_client)
+    assert not account_client.authenticated
+
+
+def test_registration_race(identity):
+    name = secrets.token_hex(12)
+
+    def attempt(index):
+        with running_server(identity) as (client, host, port):
+            client.connect(host, port)
+            password = str(index)
+            created = client.register(name, password)
+            return created, client.authenticate(name, password)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(attempt, range(3)))
+    assert results.count((True, True)) == 1
+    assert results.count((False, False)) == 2
+
+
+def test_credentials_encrypted(account_client, monkeypatch, capsys):
+    from network import secure_channel
+
+    packets = []
+    send = secure_channel.send_packet
+
+    def capture(sock, packet):
+        packets.append(json.dumps(packet))
+        return send(sock, packet)
+
+    monkeypatch.setattr(secure_channel, "send_packet", capture)
+    password = secrets.token_hex(20)
+    assert account_client.register("wire-user", password)
+    assert account_client.authenticate("wire-user", password)
+    assert len(packets) == 4
+    for text in [*packets, capsys.readouterr().out]:
+        assert password not in text
+        assert "wire-user" not in text
+
+
+def test_wire_frames(identity, monkeypatch, capsys):
+    """Observe only this test's framed TCP writes. Retain no packet values."""
+    frames = []
+    send = socket.socket.sendall
+    name, password, chat = (secrets.token_hex(20) for _ in range(3))
+    with running_server(identity) as (client, host, port):
+        def observe(sock, data, *args):
+            if port in (sock.getsockname()[1], sock.getpeername()[1]):
+                frames.append(bytes(data))
+            return send(sock, data, *args)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(socket.socket, "sendall", observe)
+            client.connect(host, port)
+            channel = client.channel
+            assert client.register(name, password)
+            assert client.authenticate(name, password)
+            client.send_message(chat)
+            assert client.receive_message() == "Server received: " + chat
+            assert client.logout()
+            assert client.disconnect()
+    packets = [json.loads(frame[4:]) for frame in frames]
+    assert all(struct.unpack("!I", f[:4])[0] == len(f) - 4 for f in frames)
+    assert [p["type"] for p in packets[:4]] == [
+        "server_hello", "client_key_exchange", "server_finished", "client_finished",
+    ]
+    hello, exchange = packets[:2]
+    assert base64.b64decode(hello["public_key"]) == identity[1]
+    wrapped = base64.b64decode(exchange["encrypted_keys"])
+    assert len(wrapped) == 256
+    keys = [channel.send_aes_key, channel.send_hmac_key,
+            channel.receive_aes_key, channel.receive_hmac_key]
+    expected = base64.b64decode(hello["challenge"]) + b"".join(keys)
+    valid = hmac.compare_digest(rsa_module.decrypt(wrapped, identity[0]), expected)
+    assert valid
+    protected = packets[4:]
+    assert len(protected) == 11
+    assert all(set(p) == channel.PACKET_FIELDS and p["type"] == "secure_message"
+               for p in protected)
+    assert len({p["nonce"] for p in protected}) == len(protected)
+    observed = b"".join(frames) + capsys.readouterr().out.encode()
+    secrets_seen = any(value in observed or base64.b64encode(value) in observed
+                       for value in [name.encode(), password.encode(), chat.encode(),
+                                     identity[0], *keys])
+    assert not secrets_seen
