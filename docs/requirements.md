@@ -210,9 +210,9 @@ Priority: **M** = must, **S** = should. "Module" is the file that implements the
 | US-3 | Account owner | have my account locked after repeated failures | guessers cannot brute-force it | FR-A8, A9 | authentication | `test_authentication.py` (lockout, lock expiry) |
 | US-4 | Registered user | prove my identity with my RSA private key | login is strong without sending my key | FR-A12–A17 | authentication, rsa_module | `test_authentication.py` (valid, reused, modified, forged, other user's key) |
 | US-5 | Logged-in user | keep a session after login | I do not re-enter credentials for every message | FR-A18–A22 | authentication | `test_authentication.py` (valid, expired, unknown token, logout) |
-| US-6 | Chat user | send and receive messages that others cannot read or change | my conversation stays private and intact | FR-N1–N4, FR-C1, FR-C5 | network, aes_module, hashing_module | `test_integration.py` |
-| US-7 | Chat user | be sure I am talking to the real server | nobody impersonates it | FR-N2, FR-K3 | network, key_management | `test_integration.py`, `test_key_management.py` |
-| US-8 | Chat user | have replayed or tampered packets rejected | an attacker cannot reuse or alter traffic | FR-N3, N4, FR-C6 | network, hashing_module | `test_replay_protection.py`, `test_tamper_demo.py`, `test_integration.py` |
+| US-6 | Chat user | send and receive messages that others cannot read or change | my conversation stays private and intact | FR-N1–N4, FR-C1, FR-C5 | network, aes_module, hashing_module | `test_phase_b.py`, `test_secure_client.py`, `test_secure_server.py` |
+| US-7 | Chat user | be sure I am talking to the real server | nobody impersonates it | FR-N2, FR-K3 | network, key_management | `test_handshake.py`, `test_phase_b.py`, `test_secure_client.py`, `test_key_management.py` |
+| US-8 | Chat user | have replayed or tampered packets rejected | an attacker cannot reuse or alter traffic | FR-N3, N4, FR-C6 | network, hashing_module | `test_replay_protection.py`, `test_tamper_demo.py`, `test_secure_channel.py`, `test_secure_server.py`, `test_phase_b.py` |
 | US-9 | User | encrypt and decrypt my files | stored data is protected at rest | FR-C2 | aes_module | `test_aes.py` |
 | US-10 | User | keep my keys in a password-protected store with rotation and expiry | stolen files do not expose keys | FR-K1–K4 | key_management | `test_key_management.py` |
 | US-11 | Instructor | see every module work from one program | I can grade completeness | FR-U1–U9 | ui | Manual demo script; CLI smoke tests |
