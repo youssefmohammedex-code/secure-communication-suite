@@ -20,6 +20,7 @@ HOST = "127.0.0.1"
 PORT = 5000
 
 CLIENT_TIMEOUT = 300.0
+ACCEPT_POLL_SECONDS = 0.1
 MAX_CLIENTS = 20
 MAX_APPLICATION_PACKET_BYTES = 64 * 1024
 MAX_MESSAGE_BYTES = 16 * 1024
@@ -303,8 +304,10 @@ def start_server(
 
             print("[SERVER] Waiting for secure clients...")
 
-            if stop_event is not None:
-                server_socket.settimeout(0.1)
+            # Always poll: a blocking accept() cannot be interrupted by
+            # Ctrl+C on Windows, so the console server would only stop
+            # when the next client connected.
+            server_socket.settimeout(ACCEPT_POLL_SECONDS)
             if ready is not None:
                 ready(actual_port)
 
@@ -313,6 +316,20 @@ def start_server(
                     client_socket, client_address = server_socket.accept()
                 except TimeoutError:
                     continue
+                except KeyboardInterrupt:
+                    # Report at once; open sessions still close cleanly
+                    # when the workers are joined on the way out.
+                    print("\n[SERVER] Shutting down...")
+                    open_sessions = sum(
+                        worker.is_alive() for worker in workers
+                    )
+                    if open_sessions:
+                        print(
+                            f"[SERVER] Waiting for {open_sessions} open "
+                            "session(s) to end (next message or idle "
+                            "timeout)."
+                        )
+                    return 0
                 for worker in list(workers):
                     if not worker.is_alive():
                         del workers[worker]

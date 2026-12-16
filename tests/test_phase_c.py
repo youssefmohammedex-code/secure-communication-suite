@@ -81,3 +81,25 @@ def test_identity_console_and_failed_start(tmp_path, monkeypatch, capsys):
     assert server_identity.get_server_fingerprint(public) in output
     assert secret not in output and "PRIVATE KEY" not in output
     assert json.loads(before)["ciphertext"] not in output
+
+
+def test_console_server_stops_on_ctrl_c(tmp_path, monkeypatch, capsys):
+    """Without a stop event the accept loop must still poll so Ctrl+C works."""
+
+    monkeypatch.setenv("SCS_KEYSTORE_DIR", str(tmp_path))
+    secret = secrets.token_hex(16)
+    server_identity.initialize_identity(secret)
+    timeouts = []
+
+    class Listener(socket.socket):
+        def accept(self):
+            timeouts.append(self.gettimeout())
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(server.socket, "socket", Listener)
+    assert server.start_server(port=0, password=secret) == 0
+    assert len(timeouts) == 1
+    assert timeouts[0] is not None and 0 < timeouts[0] <= 0.5
+    output = capsys.readouterr().out
+    assert "Shutting down" in output
+    assert "open session" not in output

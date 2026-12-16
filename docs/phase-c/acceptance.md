@@ -1,6 +1,8 @@
 # Manual acceptance and screenshot checklist
 
-**All rows pending.** Prior screenshots and passing automation do not count as manual confirmation.
+**Run on 16 December 2026.** 29 rows passed and C-W1 to C-W3 were skipped (Wireshark is optional and was
+not run). Results are recorded under [Results](#results-16-december-2026) below the table.
+Prior screenshots and passing automation do not count as manual confirmation.
 Use PowerShell in the repository folder containing main.py. Commands are keyed below.
 Start the command once and reuse its window for following rows unless another window is requested.
 Use only a disposable account on a controlled host. P and Q denote two different throwaway passwords
@@ -61,3 +63,55 @@ Return with 7 from demos and exit with 6 from the main menu.
 | C-W1 · loopback | Only project on port 5000 | SERVER + CLI | Follow [traffic steps 1–3](traffic.md) | Only the chosen local TCP stream in view | `C-W1-loopback.png` |
 | C-W2 · exchange | Capture in progress | CLI | Traffic steps 4–5 | Visible public hello and opaque encrypted_keys | `C-W2-handshake.png` |
 | C-W3 · application | Same stream | CLI | Traffic steps 6–7 | Protected fields present, no plaintext marker in reassembled stream | `C-W3-protected.png` |
+
+## Results (16 December 2026)
+
+Tester: Youssef Elsayed (Member 4). Host: the trusted server laptop, Windows 11, Python 3.12.10,
+server on 127.0.0.1:5000 with fingerprint `28:c4:bb:…:45:d2:f8`. All accounts were disposable
+(`lab-alice`, `lab-bob`, `lab-lock`, `lab-cli`) with throwaway passwords. Evidence is in
+[docs/screenshots](../screenshots); some filenames differ from the planned names above.
+
+| ID | Time | Actual outcome | Result | Evidence |
+|---|---|---|---|---|
+| B7-01 | Before 20:59 | Option 2 loaded the existing identity; fingerprint matched the one shown at creation | Pass | Terminal output reviewed; no screenshot |
+| B7-02 | Before 20:59 | 127.0.0.1:5000, authentication required, replay protection, same fingerprint | Pass | `B9-01-restart.png` shows the same banner |
+| B8-01 | 20:59 | Server verified, Not signed in | Pass | `B8-01-connect.png` |
+| B8-02 | 21:03 | Last digit changed: Offline, demos only; server logged HANDSHAKE REJECTED | Pass | `B8-02-bad-pin.png` |
+| B8-03 | 21:03 | Port 59999: Offline, demos only | Pass | `B8-03-offline.png` |
+| B7-03 | 21:04 | "Your session ended. Please sign in again." No echo | Pass | `B7-03-guest.png` |
+| B7-04 | 21:04 | Account created, fields cleared; duplicate rejected | Pass | `B7-04-register.png`, `B7-04-register-duplicate.png` |
+| B7-05 | 21:05 | Uniform error with lockout guidance; still Not signed in | Pass | `B7-05-wrong.png` |
+| B7-06 | 21:05 | Signed in as lab-alice, Chat selected | Pass | `B7-06-login.png` |
+| B8-04 | 21:05 | "Server received: Hello مرحبا"; server logged `[SECURE MESSAGE]` without the text | Pass | `B8-04-chat.png` |
+| B8-05 | 21:07 | lab-bob signed in separately; "Bob only" echoed only to Bob | Pass | `B8-05-two-clients.png` |
+| B8-06 | 21:08 | Alice signed out, stayed connected, could not chat; Bob got "still here" | Pass | `B8-06-logout.png` |
+| B8-07 | 21:09 | Enrollment ended the password session; "Signed in as lab-alice with RSA challenge-response" | Pass | `B8-07-rsa-enroll.png`, `B8-07-rsa.png` |
+| B8-08 | 21:09 | Offline, then Server verified and Not signed in; "fresh session" echoed after sign-in | Pass | `B8-08-disconnect.png`, `B8-08-reconnect.png` |
+| B7-07 | 21:11–21:17 | Correct password refused after five failures; server timed out the idle connections; after reconnecting, the correct password signed in | Pass | `B7-07-lockout.png`, `B7-07-unlocked.png` |
+| B7-08 | 21:15 | 3 passed, 39 deselected | Pass | `B7-08-enforcement.png` |
+| B9-02 | 21:18 | 18 passed in 3.70 s | Pass | `B9-02-end-to-end.png` |
+| B9-03 | 21:17 | All checks passed | Pass | `B9-03-ruff.png` |
+| B9-04 | 21:19 | 445 passed in 32.66 s (446 after the fix below) | Pass | `B9-04-regression.png` |
+| B9-05 | 21:21 | 2,151 statements, 167 missed, 92%; htmlcov written | Pass | `B9-05-coverage.png` |
+| B8-09 | 21:33 | lab-cli registered and signed in; "CLI hello" echoed; Logged out | Pass | `B8-09-cli-login.png` |
+| B8-10 | 21:33 | RSA login; "RSA hello" echoed; secure disconnect and verified reconnect | Pass | `B8-10-cli-rsa.png` |
+| B8-11 | 21:33 | All [ok]; tamper and wrong key rejected | Pass | `B8-11-12-demos-aes.png` |
+| B8-12 | 21:33 | Restored file hash matches; changed byte rejected | Pass | `B8-11-12-demos-aes.png` |
+| B8-13 | 21:33 | OAEP, PSS and hybrid all [ok]; changed message and wrong key rejected | Pass | `B8-13-14-demos-rsa-hash.png` |
+| B8-14 | 21:33 | SHA-256 and HMAC all [ok]; changed message and wrong key rejected | Pass | `B8-13-14-demos-rsa-hash.png` |
+| B8-15 | 21:33 | All tampering and the replay rejected; genuine packets accepted | Pass | `B8-15-demo-tamper.png` |
+| B8-16 | 21:33 | Key storage, rotation, expiry and fingerprint checks all [ok]; no UNEXPECTED | Pass | `B8-16-demo-keys.png` |
+| B9-01 | 21:47–21:51 | After the fix: Ctrl+C stopped the listener at once; "interruption" gave "Connection lost", Not signed in, Offline. Restart showed the same fingerprint and lab-alice no longer existed | Pass | `B9-01-interruption.png`, `B9-01-server-shutdown.png`, `B9-01-restart.png`, `B9-01-accounts-reset.png`, `B9-01-ctrl-c-fixed.png` |
+| C-W1 to C-W3 | — | Not run; Wireshark is optional | Skipped | — |
+
+### Defect found and fixed during B9-01
+
+The first B9-01 attempt (21:39) failed. On Windows, Ctrl+C did not stop the console server, because
+it waited for clients with a blocking `accept()` that had no timeout. The interrupt only took effect
+when another client connected. The tests had not caught this because they always pass a stop event,
+which was the only case that set a timeout. `network/server.py` now always polls every 0.1 s and
+prints "Shutting down..." the moment Ctrl+C arrives, with a note if sessions are still open. Each
+open session ends on its client's next message or at the idle timeout. The regression test
+`test_console_server_stops_on_ctrl_c` in `tests/test_phase_c.py` fails without the fix and passes
+with it. After the fix, Ruff passed and the full strict suite passed 446 tests. B9-01 was then rerun
+and passed.
