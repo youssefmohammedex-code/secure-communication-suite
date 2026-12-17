@@ -9,7 +9,7 @@
 - Operating system: Windows
 - Development environment: VS Code and PowerShell
 - Virtual environment: .venv
-- Current working branch: feature/secure-integration
+- Current working branch: main (protected; every change goes through a pull request)
 - Project deadline: December 18, 2026
 - Project owner role: Member 1 and integration lead
 
@@ -28,11 +28,13 @@ The project is an academic implementation, not a production replacement for TLS.
 - Member 5: Key generation, encrypted keystore, fingerprints and key lifecycle management.
 - Member 6: Authentication, session management, GUI, CLI and requirements.
 
-## Current project status • 16 December 2026
+## Current project status • 17 December 2026
 
-Implementation and verification are complete. On Windows with CPython 3.11.9, Ruff passed and all 436 automated tests passed. The coverage run exercised 1,983 of 2,151 statements (92.19%). Independent verification also reported 23 passing integration tests.
+Implementation and verification are complete. On Windows with CPython 3.11.9, Ruff passed and all 446 automated tests passed in the final run on 16 December 2026. The coverage run exercised 1,993 of 2,157 application statements (92.40%). The dedicated integration run passed 23 tests, and GitHub CI on Ubuntu (Python 3.12) passes all 446 tests with none skipped.
 
-The project owner completed manual GUI and CLI verification, including registration, password and RSA login, encrypted messaging, concurrent clients and cryptographic demonstrations. Wireshark was intentionally skipped as an optional activity. The dated Phase B and C records retain their original results and checklist states.
+All 29 manual acceptance checks in [docs/phase-c/acceptance.md](docs/phase-c/acceptance.md) passed on 16 December 2026, each with a screenshot in `docs/screenshots/`. They cover registration, password and RSA login, lockout, encrypted English and Arabic messaging, concurrent clients, reconnection, the CLI, the cryptographic demonstrations, and server interruption and restart. Acceptance found one defect, Ctrl+C not stopping the Windows console server, which was fixed with a regression test in pull request #21. The optional Wireshark capture was not run. The dated Phase B and C records retain their original results and checklist states.
+
+The final report, presentation and code archive are prepared outside the repository. Team review, meeting minutes and submission remain with the team.
 
 The GUI is the default and `--cli` selects the terminal. Both use the same server-enforced authentication. The academic report is handled separately. Git integration, hosted CI and submission are separate from local verification. Keep the original identity untouched. Do not stage, commit, push, merge or submit without explicit authorization.
 

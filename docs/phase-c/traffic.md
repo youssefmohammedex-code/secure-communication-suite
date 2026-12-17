@@ -24,7 +24,9 @@ independent capture of the network adapter. The test generated fresh secrets and
 No raw capture was saved. Passing marker searches is evidence about this exchange only. Payload length,
 timing, endpoints, the public key, handshake metadata, transport IDs and counters remain observable.
 
-## Manual Wireshark procedure · pending
+## Manual Wireshark procedure · optional, not run
+
+The team did not run this optional capture. No packet-capture result is claimed in the report.
 
 Npcap 1.55 appeared in the installed-program registry. Wireshark and TShark were not found on PATH,
 in the standard Wireshark location or as registered Wireshark installations. No drivers or packet

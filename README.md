@@ -119,6 +119,6 @@ Start with [current architecture and sequences](docs/delivery/flows.md), [requir
 
 ## Final verification • 16 December 2026
 
-Implementation and verification are complete. On Windows with CPython 3.11.9, Ruff passed and all 436 automated tests passed. The coverage run exercised 1,983 of 2,151 statements (92.19%). Independent verification also reported 23 passing integration tests.
+Implementation and verification are complete. On Windows with CPython 3.11.9, Ruff passed and all 446 automated tests passed in the final run on 16 December 2026. The coverage run exercised 1,993 of 2,157 application statements (92.40%). The dedicated integration run passed 23 tests, and GitHub CI on Ubuntu (Python 3.12) passes all 446 tests with none skipped.
 
-The project owner completed manual GUI and CLI verification, including registration, password and RSA login, encrypted messaging, concurrent clients and cryptographic demonstrations. Wireshark was intentionally skipped as an optional activity. The dated Phase B and C records retain their original results and checklist states.
+All 29 manual acceptance checks in [docs/phase-c/acceptance.md](docs/phase-c/acceptance.md) passed on 16 December 2026, each with a screenshot in `docs/screenshots/`. They cover registration, password and RSA login, lockout, encrypted English and Arabic messaging, concurrent clients, reconnection, the CLI, the cryptographic demonstrations, and server interruption and restart. Acceptance found one defect, Ctrl+C not stopping the Windows console server, which was fixed with a regression test in pull request #21. The optional Wireshark capture was not run. The dated Phase B and C records retain their original results and checklist states.
