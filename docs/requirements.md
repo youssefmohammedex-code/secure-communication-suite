@@ -2,7 +2,7 @@
 
 Secure Communication Suite — CSE461 Cryptography and Security, Ain Shams University, Fall 2026.
 
-Author: Member 6 (Authentication and UI). Status: Phase 1 draft, based on `docs/interfaces.md` (frozen 7 Dec), `docs/architecture.md` and `docs/network_protocol.md`.
+Author: Member 6 (Authentication and UI). Status: final (December 2026); every requirement is traced in [phase-c/traceability.csv](phase-c/traceability.csv). Originally drafted in Phase 1, based on `docs/interfaces.md` (frozen 7 Dec), `docs/architecture.md` and `docs/network_protocol.md`.
 
 ## 1. Introduction
 

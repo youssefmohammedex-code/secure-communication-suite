@@ -43,7 +43,7 @@ A pull request can't be merged until the `tests` check passes.
 
 ## 3. Inventory
 
-`pytest` collects **442 tests and all of them pass**, with none skipped.
+`pytest` collects **446 tests and all of them pass**, with none skipped (16 December 2026).
 
 | File | Owner | Tests | Covers |
 |---|---|---|---|
@@ -53,7 +53,7 @@ A pull request can't be merged until the `tests` check passes.
 | `test_hashing.py` | Member 4 | 49 | SHA-256 (FIPS 180-2 vectors), file hashing, HMAC-SHA256 (RFC 4231 vectors), tamper and wrong-key rejection, constant-time comparison, packet HMAC round trip |
 | `test_tamper_demo.py` | Member 4 | 3 | The tamper demo detects every change to a packet or file and accepts genuine data |
 | `test_md5_demo.py` | Member 4 | 6 | The MD5 collision pair is real, SHA-256 tells the pair apart, and the demo runs with the expected outcomes |
-| `test_benchmarks.py` | Member 4 | 8 | The hashing, RSA and AES benchmarks run and write valid CSVs (speed is not checked) |
+| `test_benchmarks.py` | Member 4 | 10 | The hashing, RSA and AES benchmarks run and write valid CSVs (speed is not checked) |
 | `test_key_management.py` | Member 5, extended by Member 1 | 45 | Session keys, password-encrypted storage, tampered or renamed records, unsafe key names, fingerprints, rotation, expiry, RSA private key storage, deletion |
 | `test_authentication.py` | Member 6 | 31 | Registration and login, salted password hashes, lockout and its expiry, fresh single-use challenges, a user's key bound to that user, sessions and their expiry |
 | `test_cli.py` | Member 6 | 29 | Command-line register, login, lockout and challenge flows, the message loop, the demos, and that passwords and keys are never printed |
@@ -61,13 +61,13 @@ A pull request can't be merged until the `tests` check passes.
 | `test_network.py` | Member 1 | 7 | Length-prefixed packet framing, Unicode, closed connection, size and type limits |
 | `test_replay_protection.py` | Member 1 | 9 | Counters: duplicate, old, out-of-order and invalid values rejected; directions independent |
 | `test_security_utils.py` | Member 1 | 10 | Base64 encoding, canonical JSON, the HMAC field excluded from authenticated data |
-| `test_secure_channel.py` | Member 1 | 46 | Encrypted round trips both ways, no plaintext on the wire, fresh nonces, every field tampered, replayed, reordered and reflected packets, wrong keys, a bad HMAC not consuming a counter |
+| `test_secure_channel.py` | Member 1 | 47 | Encrypted round trips both ways, no plaintext on the wire, fresh nonces, every field tampered, replayed, reordered and reflected packets, wrong keys, a bad HMAC not consuming a counter |
 | `test_handshake.py` | Member 1 | 27 | The RSA-OAEP handshake: separate keys each way, wrong or missing fingerprint, replayed key exchange, modified confirmations, bad versions and ciphertexts, timeouts |
 | `test_server_identity.py` | Member 1 | 12 | The server's stored RSA identity: encrypted at rest, wrong password, corrupted or wrong key types refused |
 | `test_secure_client.py` | Member 1 | 42 | The real client against a real server: connecting, messages, fingerprints, disconnects, malformed replies, many clients, the account lifecycle, remote lockout, RSA login, encrypted credentials on the wire |
 | `test_secure_server.py` | Member 1 | 18 | The encrypted server: wrong fingerprint and plaintext clients refused, tampered and replayed packets rejected, encrypted replies, independent connections |
 | `test_phase_b.py` | Member 1 | 18 | The real accept loop end to end: lifecycle, untrusted and plaintext clients, two clients with interruption, the CLI and GUI controller, expired sessions |
-| `test_phase_c.py` | Member 1 | 5 | Fail-closed hardening: frame deadlines, locked password work, ambiguous keystores, key binding, identity startup |
+| `test_phase_c.py` | Member 1 | 6 | Fail-closed hardening: frame deadlines, locked password work, ambiguous keystores, key binding, identity startup, Ctrl+C shutdown of the console server |
 
 ## 4. Requirements and the tests that check them
 
@@ -108,7 +108,7 @@ Requirements come from `docs/interfaces.md`, `docs/network_protocol.md` and `doc
 
 ## 5. Coverage
 
-Line coverage of the application code on 16 December 2026 is **92%**. CI fails if it falls below 80%.
+Line coverage of the application code on 16 December 2026 is **92%** (1,993 of 2,157 statements). CI fails if it falls below 80%.
 
 | File | Coverage |
 |---|---|

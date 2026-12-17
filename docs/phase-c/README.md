@@ -2,6 +2,8 @@
 
 Ain Shams University · CSE461 · 15 December 2026 · feature/secure-integration
 
+> **Update, 16 December 2026.** Manual acceptance is complete: all 29 checks in [acceptance.md](acceptance.md) passed with screenshots, and the three optional Wireshark checks were not run. The final suite has 446 tests and GitHub CI passes on `main`. The record below is kept as written on 15 December.
+
 **Automated work complete. Human acceptance pending.** The six course feature areas have working
 implementations and automated evidence. This record is for verification, not submission. No final
 report, presentation, archive, commit, push or merge was made.
@@ -13,7 +15,7 @@ report, presentation, archive, commit, push or merge was made.
 | [Test runs](runs.csv) · [Module coverage](../../benchmarks/results/phase-c/coverage.csv) | Counts, wall times, repeat and resource checks, coverage measurements |
 | [Performance](performance.md) | Methodology, all 13 charts, CSV data, environment and interpretation |
 | [Wire verification](traffic.md) | Automated socket checks and separate manual capture instructions |
-| [Manual acceptance](acceptance.md) | All 32 pending test IDs, steps and exact screenshot names |
+| [Manual acceptance](acceptance.md) | All 32 test IDs, steps, screenshot names and the 16 December results |
 | [Reproduction](reproduce.md) | Environment, identity, startup, checks, graph generation and Git hygiene |
 
 ## Baseline and scope
